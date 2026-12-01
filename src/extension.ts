@@ -33,6 +33,7 @@ import {
 import { clearPythonCache } from "./pythonInterpreter";
 import { log } from "./logger";
 import { syncRelative } from "./syncRoot";
+import { PendingUploads, PendingUpload } from "./pendingUploads";
 
 export function activate(context: vscode.ExtensionContext) {
   // Check if mpremote is available
@@ -216,6 +217,52 @@ export function activate(context: vscode.ExtensionContext) {
   cancelTasksStatus.text = 'MPY: Cancel';
   cancelTasksStatus.color = new vscode.ThemeColor('statusBarItem.warningForeground');
   context.subscriptions.push(cancelTasksStatus);
+
+  // Files whose auto-upload failed (usually because a running program holds the
+  // port). They are uploaded before the next "Run file", after "Stop", or with
+  // "Upload pending files" (#26). Persisted per workspace.
+  const PENDING_KEY = "mpyWorkbench.pendingUploads";
+  const pending = new PendingUploads({
+    load: () => context.workspaceState.get<PendingUpload[]>(PENDING_KEY),
+    save: items => context.workspaceState.update(PENDING_KEY, items)
+  });
+  const pendingStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);
+  pendingStatus.command = "mpyWorkbench.uploadPending";
+  context.subscriptions.push(pendingStatus);
+  const refreshPendingStatus = () => {
+    if (pending.size === 0) { pendingStatus.hide(); return; }
+    pendingStatus.text = `$(cloud-upload) MPY: ${pending.size} pending`;
+    pendingStatus.tooltip = `Not on the board yet (click to upload):\n${pending.list().map(i => i.rel).join("\n")}`;
+    pendingStatus.show();
+  };
+  context.subscriptions.push(pending.onDidChange(refreshPendingStatus));
+  refreshPendingStatus();
+
+  /** Upload pending files. `manual` reports failures; automatic flushes stay quiet about them. */
+  async function flushPendingUploads(manual: boolean): Promise<void> {
+    if (pending.size === 0) {
+      if (manual) vscode.window.showInformationMessage("Board: no pending uploads");
+      return;
+    }
+    const result = await pending.flush(async (item) => {
+      try {
+        await fs.access(item.localPath);
+      } catch {
+        return; // deleted locally since: nothing left to upload
+      }
+      await withAutoSuspend(() => mp.cpToDevice(item.localPath, item.devicePath));
+      tree.addNode(item.devicePath, false);
+    });
+    if (result.uploaded.length > 0) {
+      vscode.window.showInformationMessage(`Board: uploaded ${result.uploaded.length} pending file(s): ${result.uploaded.join(", ")}`);
+    }
+    if (result.failed.length > 0) {
+      log.warn("Pending uploads still failing:", result.failed);
+      if (manual) {
+        vscode.window.showWarningMessage(`Board: ${result.failed.length} file(s) still pending (is a program running?): ${result.failed[0].error}`);
+      }
+    }
+  }
 
   async function refreshAutoSyncStatus() {
     try {
@@ -519,7 +566,12 @@ export function activate(context: vscode.ExtensionContext) {
    // (no prompt) just refresh the tree after selecting port
     }),
     vscode.commands.registerCommand("mpyWorkbench.serialSendCtrlC", serialSendCtrlC),
-    vscode.commands.registerCommand("mpyWorkbench.stop", stop),
+    vscode.commands.registerCommand("mpyWorkbench.stop", async () => {
+      await stop();
+      // The port is free now: upload what auto-sync could not
+      await flushPendingUploads(false);
+    }),
+    vscode.commands.registerCommand("mpyWorkbench.uploadPending", () => flushPendingUploads(true)),
     vscode.commands.registerCommand("mpyWorkbench.softReset", softReset),
 
     vscode.commands.registerCommand("mpyWorkbench.uploadToBoard", async (node: LocalFileNode) => {
@@ -993,6 +1045,7 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         await withAutoSuspend(() => mp.uploadReplacing(ed.document.uri.fsPath, dest));
         tree.addNode(dest, false);
+        pending.remove(dest);
         vscode.window.showInformationMessage(`Uploaded to ${dest}`);
         tree.refreshTree();
       } catch (uploadError: any) {
@@ -1000,7 +1053,11 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showErrorMessage(`Failed to upload active file to board: ${uploadError?.message || uploadError}`);
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.runActiveFile", runActiveFile),
+    vscode.commands.registerCommand("mpyWorkbench.runActiveFile", async () => {
+      // Make sure the board runs the latest saved code
+      await flushPendingUploads(false);
+      await runActiveFile();
+    }),
     vscode.commands.registerCommand("mpyWorkbench.openFile", async (node: Esp32Node) => {
       if (node.kind !== "file") return;
       const ws = vscode.workspace.workspaceFolders?.[0];
@@ -1397,10 +1454,17 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         await withAutoSuspend(() => mp.cpToDevice(doc.uri.fsPath, deviceDest));
         tree.addNode(deviceDest, false);
+        pending.remove(deviceDest);
       }
       catch (e) {
         log.error(`Auto-upload failed for ${rel}:`, e);
-        vscode.window.showWarningMessage(`Board auto-upload failed for ${rel}: ${String((e as any)?.message ?? e)}`);
+        // Keep the change so it reaches the board later instead of being lost
+        pending.add({ localPath: doc.uri.fsPath, devicePath: deviceDest, rel });
+        const choice = await vscode.window.showWarningMessage(
+          `Board busy: ${rel} was saved locally and will be uploaded before the next Run file or after Stop.`,
+          "Upload now"
+        );
+        if (choice === "Upload now") await flushPendingUploads(true);
       }
     }),
     vscode.window.onDidCloseTerminal((terminal) => {

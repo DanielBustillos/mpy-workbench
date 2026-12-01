@@ -1,5 +1,9 @@
 # Cambios
 
+## [0.3.6] - 2026-12-01
+### Añadido
+- **Cambios pendientes de subir (#26)**: si el auto-sync al guardar no puede subir un archivo (por ejemplo, porque un programa lanzado con "Run file" ocupa el puerto), el archivo queda marcado como pendiente en lugar de perderse. La barra de estado muestra "MPY: N pending". Los pendientes se suben solos antes del siguiente "Run file" y después de "Stop", o al momento con el comando "Upload Pending Files" (o haciendo clic en la barra de estado). La lista se conserva al recargar VS Code.
+
 ## [0.3.5] - 2026-11-22
 ### Corregido
 - **REPL en Windows (#36)**: "Open REPL" fallaba casi siempre. El REPL ahora corre dentro de una terminal con shell (igual que "Run file"), así que el comando y los errores quedan visibles y la terminal no se cierra si mpremote termina. Se quitaron el Ctrl-C/Ctrl-B que se enviaban a ciegas a los 500 ms: si llegaban antes de que mpremote conectara, lo abortaban con `KeyboardInterrupt`. Basado en el PR #37 de @kai-morich, aplicado a todos los sistemas.

@@ -40,6 +40,10 @@ While a serial port is selected (Thonny-style, disable with `mpyWorkbench.thonny
 - `F5` — run the active Python file on the board
 - `Ctrl+F2` (`Cmd+F2` on macOS) — stop the running program
 
+## Changes saved while the board is busy
+
+If auto-sync on save cannot upload a file (for example because a program started with **Run file** holds the serial port), the change is not lost: the file is marked as pending and a **MPY: N pending** item appears in the status bar. Pending files are uploaded automatically before the next **Run file** and after **Stop**, or right away with `MPY Workbench: Upload Pending Files` (or by clicking the status bar item).
+
 ## Port busy while a program runs
 
 A program started with **Run file** keeps the serial port open, so uploads and auto-sync fail until you stop it. Enable `mpyWorkbench.autoStopBeforeBoardAction` to stop it automatically (Ctrl-C) before uploads, auto-sync on save, Run file, Stop and Soft reset. It is off by default so nothing interrupts a running program without you asking.
