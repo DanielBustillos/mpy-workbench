@@ -178,7 +178,8 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
     // File-type icons from the icon theme (picked by the name in resourceUri)
     item.iconPath = node.kind === "dir" ? vscode.ThemeIcon.Folder : vscode.ThemeIcon.File;
     item.contextValue = [node.kind, node.state, node.onLocal ? "local" : "", node.onBoard ? "board" : ""].filter(Boolean).join(" ");
-    item.tooltip = `${node.relPath || node.name}\n${STATE_LABELS[node.state].tooltip}${node.onBoard ? `\nBoard: ${node.path}` : ""}`;
+    // The state's words come from the mark (FileDecoration tooltip): VS Code adds them to the hover
+    item.tooltip = `${node.relPath || node.name}${node.onBoard ? `\nBoard: ${node.path}` : ""}`;
     if (node.kind === "file") {
       item.command = node.onLocal
         ? { command: "vscode.open", title: "Open", arguments: [vscode.Uri.file(node.fsPath)] }
