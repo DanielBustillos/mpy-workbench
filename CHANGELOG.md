@@ -1,5 +1,10 @@
 # Cambios
 
+## [0.3.9] - 2026-12-04
+### Corregido
+- **Renombrar en Board Files no hacía nada**: usaba `mpremote fs mv`, que no existe; mpremote aceptaba la orden, terminaba sin error y el archivo seguía igual, aunque la extensión decía "Renamed". Ahora renombra con `os.rename` en la placa, funciona con archivos y carpetas, avisa si el archivo ya no existe y nunca sobrescribe un archivo que ya tenga el nuevo nombre.
+- **Borrar una carpeta con contenido**: la extensión revisaba si era carpeta con `mpremote fs stat`, que tampoco existe, así que nunca usaba `rm -r` y dependía de un respaldo más lento. Ahora lo revisa con `os.stat` y borra la carpeta con todo su contenido de una vez.
+
 ## [0.3.8] - 2026-12-04
 ### Cambiado
 - **README nuevo**: más claro y atractivo, con una guía de inicio en 4 pasos, tablas de atajos, del indicador de auto-sync, de ajustes y de problemas comunes, y las opciones avanzadas en secciones plegables. Los nombres de botones y comandos ahora coinciden con los de la extensión.

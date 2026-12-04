@@ -103,3 +103,71 @@ export function buildMakeDirsCode(dir: string): string {
     "  pass",
   ].join("\n");
 }
+
+const RENAME_MARK = "MPYWB_RENAME";
+
+/**
+ * MicroPython code that renames `src` to `dst` with os.rename. `mpremote fs mv` cannot
+ * be used: mpremote 1.29 has no `mv`, and it accepts the command, exits 0 and does
+ * nothing. An existing `dst` is never overwritten.
+ */
+export function buildRenameCode(src: string, dst: string): string {
+  return [
+    "import os",
+    "try:",
+    ` os.stat(${pyStr(src)})`,
+    "except OSError:",
+    ` print('${RENAME_MARK}:missing')`,
+    "else:",
+    " try:",
+    `  os.stat(${pyStr(dst)})`,
+    `  print('${RENAME_MARK}:exists')`,
+    " except OSError:",
+    `  os.rename(${pyStr(src)}, ${pyStr(dst)})`,
+    `  print('${RENAME_MARK}:ok')`,
+  ].join("\n");
+}
+
+/** Checks the output of buildRenameCode; throws with a readable reason unless the rename was done. */
+export function parseRenameResult(stdout: string, src: string, dst: string): void {
+  const line = stdout.split(/\r?\n/).map(l => l.trim()).find(l => l.startsWith(`${RENAME_MARK}:`));
+  const rest = line?.slice(RENAME_MARK.length + 1);
+  if (rest === "ok") return;
+  if (rest === "missing") throw new Error(`${src} does not exist on the board`);
+  if (rest === "exists") throw new Error(`${dst} already exists on the board`);
+  throw new Error(`Unexpected answer from the board: ${stdout.trim() || "(empty)"}`);
+}
+
+const STAT_MARK = "MPYWB_STAT";
+
+/** What os.stat says about a board path. */
+export interface BoardStat {
+  mode: number;
+  size: number;
+  isDir: boolean;
+}
+
+/** MicroPython code that prints the mode and size of `devicePath`, or that it is missing (`mpremote fs stat` does not exist). */
+export function buildStatCode(devicePath: string): string {
+  return [
+    "import os",
+    "try:",
+    ` st = os.stat(${pyStr(devicePath)})`,
+    "except OSError:",
+    ` print('${STAT_MARK}:missing')`,
+    "else:",
+    ` print('${STAT_MARK}:%d:%d' % (st[0], st[6]))`,
+  ].join("\n");
+}
+
+/** Parses the output of buildStatCode: null when the path is missing; throws if the code did not run. */
+export function parseStatResult(stdout: string): BoardStat | null {
+  const line = stdout.split(/\r?\n/).map(l => l.trim()).find(l => l.startsWith(`${STAT_MARK}:`));
+  if (!line) throw new Error(`Unexpected answer from the board: ${stdout.trim() || "(empty)"}`);
+  const rest = line.slice(STAT_MARK.length + 1);
+  if (rest === "missing") return null;
+  const m = /^(\d+):(\d+)$/.exec(rest);
+  if (!m) throw new Error(`Unexpected answer from the board: ${line}`);
+  const mode = Number(m[1]);
+  return { mode, size: Number(m[2]), isDir: (mode & 0x4000) !== 0 };
+}

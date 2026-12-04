@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
-import { buildBoardFileProbe, parseBoardFileProbe, decideRun, buildBoardRunCode, buildMakeDirsCode } from "../boardRun";
+import { buildBoardFileProbe, parseBoardFileProbe, decideRun, buildBoardRunCode, buildMakeDirsCode, buildRenameCode, parseRenameResult, buildStatCode, parseStatResult } from "../boardRun";
 
 const SHA = "a".repeat(64);
 
@@ -37,4 +37,25 @@ test("makedirs code creates every level, parents first", () => {
   const code = buildMakeDirsCode("/lib/sub/deep/");
   assert.ok(code.includes(`for d in ["/lib","/lib/sub","/lib/sub/deep"]:`));
   assert.ok(code.includes("except OSError:"));
+});
+
+test("rename uses os.rename with quoted paths, never mpremote fs mv", () => {
+  const code = buildRenameCode("/a b.py", "/it's.py");
+  assert.ok(code.includes(`os.rename("/a b.py", "/it's.py")`));
+  assert.ok(!code.includes("fs mv"));
+});
+
+test("rename result: ok, missing source, existing destination, no answer", () => {
+  assert.doesNotThrow(() => parseRenameResult("MPYWB_RENAME:ok\r\n", "/a", "/b"));
+  assert.throws(() => parseRenameResult("MPYWB_RENAME:missing\n", "/a", "/b"), /\/a does not exist/);
+  assert.throws(() => parseRenameResult("MPYWB_RENAME:exists\n", "/a", "/b"), /\/b already exists/);
+  assert.throws(() => parseRenameResult("", "/a", "/b"), /Unexpected answer/);
+});
+
+test("stat result: folder, file, missing, no answer", () => {
+  assert.ok(buildStatCode("/lib").includes(`os.stat("/lib")`));
+  assert.deepEqual(parseStatResult("MPYWB_STAT:16384:0\r\n"), { mode: 16384, size: 0, isDir: true });
+  assert.deepEqual(parseStatResult("MPYWB_STAT:32768:120\n"), { mode: 32768, size: 120, isDir: false });
+  assert.equal(parseStatResult("MPYWB_STAT:missing\n"), null);
+  assert.throws(() => parseStatResult("Traceback"), /Unexpected answer/);
 });
