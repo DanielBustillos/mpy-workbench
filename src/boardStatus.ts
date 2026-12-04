@@ -117,3 +117,15 @@ export function boardMenuItems(s: BoardState): MenuItem[] {
   items.push({ label: "$(output) Show Log", command: "mpyWorkbench.showLog" });
   return items;
 }
+
+/**
+ * Whether saving uploads in a folder. The folder's own choice (kept by VS Code) wins,
+ * then the .mpy-workbench/config.json of older versions. The global setting only
+ * applies to folders that already use MPY Workbench (they have .mpy-workbench/), so
+ * opening any other project never uploads anything by itself.
+ */
+export function resolveAutoSync(o: { stored?: boolean; legacy?: boolean; global: boolean; hasWorkbenchDir: boolean }): boolean {
+  if (typeof o.stored === "boolean") return o.stored;
+  if (typeof o.legacy === "boolean") return o.legacy;
+  return o.hasWorkbenchDir && o.global;
+}

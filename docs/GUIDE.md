@@ -88,7 +88,7 @@ Settings live under **MPY Workbench** in VS Code settings. The most useful ones:
 | Setting | Default | What it does |
 |---|---|---|
 | `mpyWorkbench.connect` | `auto` | Serial port (`auto`, `/dev/ttyUSB0`, `COM3`…) |
-| `mpyWorkbench.autoSyncOnSave` | `false` | Auto-sync in folders where you have not switched it. Keep it off so opening another project never uploads; switch it per folder in Sync utilities or the board menu |
+| `mpyWorkbench.autoSyncOnSave` | `false` | Auto-sync in folders that already have `.mpy-workbench/` and where you have not switched it. Other folders always start with it off, so opening another project never uploads; switch it per folder in Sync utilities or the board menu |
 | `mpyWorkbench.localRoot` | `""` | Sync only a subfolder (e.g. `device`) with the board root |
 | `mpyWorkbench.rootPath` | `/` | Board folder shown and synced |
 | `mpyWorkbench.autoStopBeforeBoardAction` | `false` | Stop a running program (Ctrl-C) before uploads, sync, Run file, Stop and Soft Reset |

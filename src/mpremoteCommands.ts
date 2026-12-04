@@ -28,7 +28,7 @@ async function interruptLinkProgram(): Promise<void> {
 }
 
 /** Configured serial port without the optional `serial://` prefix, or undefined for "auto". */
-function getConfiguredDevice(): string | undefined {
+export function getConfiguredDevice(): string | undefined {
   const connect = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto");
   if (!connect || connect === "auto") return undefined;
   return connect.replace(/^serial:\/\//, "").replace(/^serial:\//, "");

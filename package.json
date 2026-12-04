@@ -1,9 +1,9 @@
 {
   "name": "mpy-workbench",
   "icon": "media/logo.png",
-  "displayName": "MPY Workbench",
+  "displayName": "MPY Workbench – MicroPython",
   "description": "Work on your MicroPython board as if it were a local folder: save to upload (and restart the running program), F5 to run, see what differs. ESP32 and more, via mpremote.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "DanielBucam",
   "engines": {
     "vscode": "^1.84.0"
@@ -609,7 +609,7 @@
         "mpyWorkbench.autoSyncOnSave": {
           "type": "boolean",
           "default": false,
-          "description": "Upload files to the board when you save them, in folders where you have not switched it yourself. Off by default, so opening another project never uploads anything. Each folder remembers its own choice (switch it from the Files view title or the board item in the status bar)."
+          "description": "Upload files to the board when you save them, in folders that already use MPY Workbench (they have a .mpy-workbench folder) and where you have not switched it yourself. Other folders always start with auto-sync off, so opening another project never uploads anything. Each folder remembers its own choice (switch it in Sync utilities or from the board item in the status bar)."
         },
         "mpyWorkbench.connect": {
           "type": "string",
