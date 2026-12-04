@@ -1554,7 +1554,7 @@ export async function deleteAllInPath(rootPath: string): Promise<{deleted: strin
       // First, get the list of items in the root directory
       const items = await listTreeStats("/");
       
-      // Filter to get only direct children of the root (depth 1)
+      // Direct children of the root ("/lib", "/main.py"); rm -r takes what is inside
       const rootItems = items.filter(item => {
         const pathParts = item.path.split('/').filter(part => part.length > 0);
         return pathParts.length === 1; // Direct children of root
@@ -1626,100 +1626,14 @@ export async function reset(): Promise<void> {
   }
 }
 
+/**
+ * Every file and folder under `root` on the board, with absolute paths ("/lib/util.py").
+ * It used to parse the drawing of `mpremote fs tree` ("│   └── util.py"), which gave
+ * nested files as bogus root names: Clear Device Files then failed on "└── util.py".
+ */
 export async function listTreeStats(root: string): Promise<Array<{ path: string; isDir: boolean; size: number; mtime: number }>> {
-  const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
-  if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
-
-  // Get connection info for optimization
-  const connection = connectionManager.getConnection(connect);
-
-  try {
-    // First try to use the cached tree-paths.json file
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    if (workspaceFolder) {
-      const treePathsFile = path.join(workspaceFolder.uri.fsPath, '.mpy-workbench', 'tree-paths.json');
-
-      try {
-        // Check if file exists and is recent (within 30 seconds)
-        const stats = fs.statSync(treePathsFile);
-        const now = Date.now();
-        const fileAge = now - stats.mtime.getTime();
-
-        if (fileAge < 30000) { // 30 seconds
-          log.debug(`listTreeStats: Using cached tree-paths.json (age: ${fileAge}ms)`);
-
-          // Read and parse the cached file
-          const cachedData = JSON.parse(fs.readFileSync(treePathsFile, 'utf8'));
-
-          // Convert parsed lines to the expected format
-          const result: Array<{ path: string; isDir: boolean; size: number; mtime: number }> = [];
-
-          for (const item of cachedData) {
-            // For now, use default values for size and mtime since we don't have them in the cached data
-            // In a future enhancement, we could store this information too
-            result.push({
-              path: item.fullPath,
-              isDir: item.isDir,
-              size: 0, // Default size
-              mtime: Date.now() / 1000 // Current time as fallback
-            });
-          }
-
-          log.debug(`listTreeStats: Loaded ${result.length} items from cache`);
-          return result;
-        } else {
-          log.debug(`listTreeStats: Cached file too old (${fileAge}ms), refreshing...`);
-        }
-      } catch (cacheError) {
-        log.debug(`listTreeStats: Could not read cached file:`, cacheError);
-      }
-    }
-
-    // Fallback to original method if cache is not available or too old
-    log.debug(`listTreeStats: Using original mpremote fs tree method`);
-
-    // Use mpremote fs tree command to get hierarchical file listing
-    const rootArg = root && root !== "/" ? root : "";
-    const { stdout } = await runMpremote(["connect", connect, "fs", "tree"].concat(rootArg ? [rootArg] : []), { retryOnFailure: true });
-
-    // Parse the tree output to extract file information
-    const lines = String(stdout || "").split(/\r?\n/).filter(line => line.trim());
-    const result: Array<{ path: string; isDir: boolean; size: number; mtime: number }> = [];
-
-    for (const line of lines) {
-      try {
-        const trimmed = line.trim();
-        // Skip empty lines and command echo
-        if (!trimmed || trimmed.includes('tree')) continue;
-
-        // Parse tree output format (simplified parsing)
-        // Tree output typically shows hierarchical structure with file sizes
-        const parts = trimmed.split(/\s+/).filter(part => part.length > 0);
-        if (parts.length >= 2) {
-          const size = parseInt(parts[0]) || 0;
-          const filename = parts.slice(1).join(' ');
-          const isDir = filename.endsWith('/');
-
-          // Remove trailing slash from directory names
-          const cleanName = filename.replace(/\/$/, '');
-
-          result.push({
-            path: cleanName,
-            isDir,
-            size,
-            mtime: Date.now() / 1000 // Current time as fallback
-          });
-        }
-      } catch {
-        // Skip lines that can't be parsed
-      }
-    }
-
-    return result;
-  } catch (error) {
-    connectionManager.markUnhealthy(connect);
-    throw error;
-  }
+  const walked = await boardWalk(root);
+  return [...walked].map(([p, e]) => ({ path: p, isDir: e.isDir, size: e.size, mtime: 0 }));
 }
 
 export function cancelAll(): void {

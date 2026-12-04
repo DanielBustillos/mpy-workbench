@@ -1276,7 +1276,7 @@ export function activate(context: vscode.ExtensionContext) {
           if (errorCount > 0) {
             log.warn("Delete errors:", result.errors);
             vscode.window.showWarningMessage(
-              `Board: Deleted ${deletedCount} items, but ${errorCount} failed. ${remainingCount} items remain. Check console for details.`
+              `Board: deleted ${deletedCount} items, but ${errorCount} could not be deleted and ${remainingCount} remain. See MPY Workbench: Show Log.`
             );
           } else if (remainingCount > 0) {
             vscode.window.showWarningMessage(

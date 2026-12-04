@@ -1,6 +1,9 @@
 # Cambios
 
 ## [0.4.0] - 2026-12-04
+### Corregido
+- **Clear Device Files avisaba "1 failed" con archivos dentro de carpetas**, y Download all podía intentar bajar nombres que no existen: la lista de archivos de la placa se sacaba del dibujo de `mpremote fs tree`, y un archivo como `lib/util.py` salía como `└── util.py`. Ahora se lee la placa directamente, con rutas completas y tamaños, en una sola llamada.
+
 ### Añadido
 - **Una conexión que se queda abierta**: la extensión mantiene abierto el puerto de la placa en un solo proceso en lugar de abrir `mpremote` para cada acción (abrir Python, abrir el puerto y reiniciar la placa costaba de 250 a 500 ms cada vez). En una ESP32-S3: ejecutar código en la placa tarda 0.01 s en lugar de 0.19 s, listar 0.14 s en lugar de 0.32 s, revisar 4 archivos 0.35 s en lugar de 0.51 s, y un escenario completo de subir, listar, renombrar y borrar 13.0 s en lugar de 21.2 s. La extensión ya no choca consigo misma por el puerto. Si otro programa necesita la placa, **MPY Workbench: Release Serial Port** la suelta. Se apaga con `mpyWorkbench.boardLink`.
 - **Guardar reinicia el programa que está corriendo**: si guardas mientras corre un programa que iniciaste con Run file (con auto-sync encendido), se detiene, se sube lo que cambió y vuelve a correr solo. Del Ctrl+S a ver la versión nueva corriendo: 0.5 a 0.7 s (antes, Stop + guardar + F5: 1.4 a 1.6 s). Si el programa ya terminó o lo detuviste, guardar solo sube el archivo. Si guardas varias veces seguidas corre una sola vez, con la última versión, y si una subida falla no corre la versión vieja.
