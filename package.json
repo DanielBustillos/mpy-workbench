@@ -570,42 +570,8 @@
           "group": "0_create@1"
         },
         {
-          "command": "mpyWorkbench.syncBaseline",
-          "group": "1_sync@0"
-        },
-        {
-          "command": "mpyWorkbench.syncBaselineFromBoard",
-          "group": "1_sync@1"
-        },
-        {
-          "command": "mpyWorkbench.toggleWorkspaceAutoSync",
-          "when": "workspaceFolderCount != 0",
-          "group": "1_sync@2"
-        },
-        {
-          "command": "mpyWorkbench.openRepl",
-          "group": "2_board@0"
-        },
-        {
-          "command": "mpyWorkbench.softReset",
-          "group": "2_board@1"
-        },
-        {
-          "command": "mpyWorkbench.serialSendCtrlC",
-          "group": "2_board@2"
-        },
-        {
           "command": "mpyWorkbench.refresh",
           "group": "3_view@0"
-        },
-        {
-          "command": "mpyWorkbench.editMpyIgnore",
-          "when": "workspaceFolderCount != 0",
-          "group": "4_setup@0"
-        },
-        {
-          "command": "mpyWorkbench.deleteAllBoard",
-          "group": "9_danger@0"
         }
       ],
       "editor/title": [

@@ -29,6 +29,7 @@ export class SyncTree implements vscode.TreeDataProvider<SyncActionNode> {
       item.command = { command: "mpyWorkbench.runFromView", title: element.label, arguments: [element.command] };
       if (element.id === "baseline") item.iconPath = new vscode.ThemeIcon("cloud-upload");
       if (element.id === "baselineFromBoard") item.iconPath = new vscode.ThemeIcon("cloud-download");
+      if (element.id === "editMpyIgnore") { item.iconPath = new vscode.ThemeIcon("eye-closed"); item.command = { command: "mpyWorkbench.editMpyIgnore", title: element.label }; }
       if (element.id === "deleteAllBoard") item.iconPath = new vscode.ThemeIcon("trash", new vscode.ThemeColor("charts.red"));
     }
     return item;
@@ -43,6 +44,7 @@ export class SyncTree implements vscode.TreeDataProvider<SyncActionNode> {
         : { id: "autoSyncOff", label: "Auto-sync on save: Off", command: "mpyWorkbench.toggleWorkspaceAutoSync" },
       { id: "baseline", label: "Upload all files (Local → Board)", command: "mpyWorkbench.syncBaseline" },
       { id: "baselineFromBoard", label: "Download all files (Board → Local)", command: "mpyWorkbench.syncBaselineFromBoard" },
+      { id: "editMpyIgnore", label: "Edit .mpyignore (files not uploaded)", command: "mpyWorkbench.editMpyIgnore" },
       { id: "deleteAllBoard", label: "Clear Device Files", command: "mpyWorkbench.deleteAllBoard" }
     ];
   }
