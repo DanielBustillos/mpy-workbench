@@ -8,6 +8,7 @@ import { MIN_DELTA_BYTES, checkDeltaResult, planDeltaUpload } from "./deltaUploa
 import { BaseStore } from "./baseStore";
 import { BoardLink, LinkUnavailableError } from "./boardLink";
 import { MIN_COMPRESS_BYTES, MIN_BASE64_BYTES, sendsFasterAsBase64, checkCompressedUpload, isMissingDeflate, planCompressedUpload } from "./compressedUpload";
+import { BoardEntry, buildBoardWalkCode, parseBoardWalk } from "./fileStatus";
 import { CopyPair, MAX_PATHS_PER_HASH_QUERY, buildCopyBatches, buildHashListCode, buildMakeFoldersCode, chunk, countUpToDate, foldersToCreate, parseHashList } from "./batchTransfer";
 import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, buildRenameCode, buildStatCode, parseBoardFileProbe, parseRenameResult, parseStatResult } from "./boardRun";
 
@@ -355,607 +356,23 @@ export async function ls(p: string): Promise<string> {
   }
 }
 
-// Tree node structure for building hierarchical representation
-interface TreeNode {
-  name: string;
-  isDir: boolean;
-  children: TreeNode[];
-  fullPath: string;
-}
-
-// Global cache for the complete file tree
-let globalFileTreeCache: TreeNode | null = null;
-let lastTreeUpdate: number = 0;
-const TREE_CACHE_DURATION = 30000; // 30 seconds
-
-// Populate the global cache with complete file tree
-async function populateFileTreeCache(): Promise<void> {
-  try {
-    const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
-    log.debug(`populateFileTreeCache: Fetching complete file tree`);
-    const { stdout } = await runMpremote(["connect", connect, "fs", "tree"], { retryOnFailure: true });
-
-    log.debug(`populateFileTreeCache: Raw tree output:\n${stdout}`);
-
-    // Parse into hierarchical structure
-    const parsedLines = parseTreeLines(String(stdout || ""));
-    log.debug(`populateFileTreeCache: Parsed ${parsedLines.length} lines:`, parsedLines.map(l => `${l.fullPath} (depth: ${l.depth})`));
-
-    // Save parsed paths to file in .mpy-workbench only when workspace is initialized
-    try {
-      const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-      if (workspaceFolder) {
-        const manifestPath = path.join(workspaceFolder.uri.fsPath, '.mpy-workbench', 'esp32sync.json');
-        if (fs.existsSync(manifestPath)) {
-          const workbenchDir = path.join(workspaceFolder.uri.fsPath, '.mpy-workbench');
-          const filePath = path.join(workbenchDir, 'tree-paths.json');
-          if (!fs.existsSync(workbenchDir)) {
-            fs.mkdirSync(workbenchDir, { recursive: true });
-          }
-          fs.writeFileSync(filePath, JSON.stringify(parsedLines, null, 2));
-          log.debug(`Saved ${parsedLines.length} parsed paths to ${filePath}`);
-        }
-      }
-    } catch (error) {
-      log.error(`Failed to save parsed paths:`, error);
-    }
-
-    const treeRoot = buildTreeFromParsedLines(parsedLines);
-    log.debug(`populateFileTreeCache: Built tree with ${treeRoot.children.length} root children`);
-
-    globalFileTreeCache = treeRoot;
-    lastTreeUpdate = Date.now();
-
-    log.debug(`populateFileTreeCache: Cache populated with ${parsedLines.length} items`);
-  } catch (error) {
-    log.error(`populateFileTreeCache: Failed to populate cache:`, error);
-    throw error;
-  }
-}
-
-// Check if cache needs refresh
-function isCacheValid(): boolean {
-  if (!globalFileTreeCache) return false;
-  const now = Date.now();
-  return (now - lastTreeUpdate) < TREE_CACHE_DURATION;
-}
-
-// Get entries for a specific path from cache
-function getEntriesFromCache(targetPath: string): { name: string; isDir: boolean }[] | null {
-  if (!globalFileTreeCache) return null;
-
-  log.debug(`getEntriesFromCache: Looking for ${targetPath} in cache`);
-  log.debug(`getEntriesFromCache: Cache has ${globalFileTreeCache.children.length} root children`);
-
-  if (targetPath === "/") {
-    const result = globalFileTreeCache.children.map(child => ({
-      name: child.name,
-      isDir: child.isDir
-    }));
-    log.debug(`getEntriesFromCache: Found ${result.length} root items:`, result.map(r => `${r.name} (${r.isDir ? 'dir' : 'file'})`));
-    return result;
-  }
-
-  // Find the target directory node
-  const pathParts = targetPath.split("/").filter(p => p);
-  log.debug(`getEntriesFromCache: Path parts for ${targetPath}:`, pathParts);
-
-  let currentNode = globalFileTreeCache;
-  log.debug(`getEntriesFromCache: Starting from root node`);
-
-  for (let i = 0; i < pathParts.length; i++) {
-    const part = pathParts[i];
-    log.debug(`getEntriesFromCache: Looking for '${part}' in ${currentNode.children.length} children`);
-    log.debug(`getEntriesFromCache: Available children:`, currentNode.children.map(c => c.name));
-
-    const found = currentNode.children.find(child => child.name === part);
-    if (!found) {
-      log.debug(`getEntriesFromCache: Path ${targetPath} not found in cache - '${part}' not found`);
-      log.debug(`getEntriesFromCache: Current node children:`, currentNode.children.map(c => `${c.name} (${c.isDir ? 'dir' : 'file'})`));
-      return null;
-    }
-    currentNode = found;
-    log.debug(`getEntriesFromCache: Found '${part}', continuing to next level`);
-  }
-
-  const result = currentNode.children.map(child => ({
-    name: child.name,
-    isDir: child.isDir
-  }));
-
-  log.debug(`getEntriesFromCache: Found ${result.length} items for ${targetPath}:`, result.map(r => `${r.name} (${r.isDir ? 'dir' : 'file'})`));
-  return result;
-}
-
-// Clear the cache (useful when files change)
-export function clearFileTreeCache(): void {
-  globalFileTreeCache = null;
-  lastTreeUpdate = 0;
-  log.debug(`clearFileTreeCache: Cache cleared`);
-}
-
-// Force refresh the cache
-export async function refreshFileTreeCache(): Promise<void> {
-  log.debug(`refreshFileTreeCache: Forcing cache refresh`);
-  globalFileTreeCache = null;
-  lastTreeUpdate = 0;
-  await populateFileTreeCache();
-}
-
-// Debug function to manually test tree parsing
-export async function debugTreeParsing(): Promise<void> {
-  try {
-    const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
-    log.debug(`debugTreeParsing: Testing tree command manually`);
-
-    // Get raw tree output
-    const { stdout } = await runMpremote(["connect", connect, "fs", "tree"], { retryOnFailure: true });
-    log.debug(`debugTreeParsing: Raw tree output:\n${stdout}`);
-
-    // Parse it
-    const parsedLines = parseTreeLines(String(stdout || ""));
-    log.debug(`debugTreeParsing: Parsed ${parsedLines.length} lines:`, parsedLines);
-
-    // Build tree
-    const treeRoot = buildTreeFromParsedLines(parsedLines);
-    log.debug(`debugTreeParsing: Built tree with ${treeRoot.children.length} root children`);
-
-    // Test getting entries for root
-    const rootEntries = getEntriesFromCache("/");
-    log.debug(`debugTreeParsing: Root entries:`, rootEntries);
-
-    // Test getting entries for first subdirectory if exists
-    if (treeRoot.children.length > 0 && treeRoot.children[0].isDir) {
-      const subPath = `/${treeRoot.children[0].name}`;
-      log.debug(`debugTreeParsing: Testing subpath: ${subPath}`);
-      const subEntries = getEntriesFromCache(subPath);
-      log.debug(`debugTreeParsing: Sub entries for ${subPath}:`, subEntries);
-    }
-
-  } catch (error) {
-    log.error(`debugTreeParsing: Error:`, error);
-  }
-}
-
-// Debug function to check filesystem status and read-only issues
-export async function debugFilesystemStatus(): Promise<void> {
-  try {
-    const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
-    log.debug(`debugFilesystemStatus: Checking filesystem status`);
-
-    // Check root filesystem stat
-    log.debug(`debugFilesystemStatus: Checking root filesystem stat...`);
-    const { stdout: statOutput } = await runMpremote(["connect", connect, "exec", "import os; print(os.statvfs('/'))"], { retryOnFailure: false });
-    log.debug(`debugFilesystemStatus: Root filesystem stat:\n${statOutput}`);
-
-    // Try to check mount information
-    log.debug(`debugFilesystemStatus: Checking mount information...`);
-    try {
-      const { stdout: mountOutput } = await runMpremote(["connect", connect, "exec", "import os; print(os.listdir('/'))"], { retryOnFailure: false });
-      log.debug(`debugFilesystemStatus: Root directory listing:\n${mountOutput}`);
-    } catch (mountError) {
-      log.error(`debugFilesystemStatus: Could not list root directory:`, mountError);
-    }
-
-    // Try to check if we can write to root
-    log.debug(`debugFilesystemStatus: Testing write permissions...`);
-    try {
-      await runMpremote(["connect", connect, "exec", "f = open('test_write.tmp', 'w'); f.write('test'); f.close()"], { retryOnFailure: false });
-      log.debug(`debugFilesystemStatus: ✓ Write test to root succeeded`);
-
-      // Clean up test file
-      try {
-        await runMpremote(["connect", connect, "exec", "import os; os.remove('test_write.tmp')"], { retryOnFailure: false });
-        log.debug(`debugFilesystemStatus: ✓ Test file cleanup succeeded`);
-      } catch (cleanupError) {
-        log.debug(`debugFilesystemStatus: ⚠ Test file cleanup failed:`, cleanupError);
-      }
-    } catch (writeError) {
-      log.error(`debugFilesystemStatus: ✗ Write test to root failed:`, writeError);
-    }
-
-    // Try to check if we can write to a subdirectory
-    log.debug(`debugFilesystemStatus: Testing write permissions in subdirectory...`);
-    try {
-      await runMpremote(["connect", connect, "exec", "import os; os.mkdir('test_dir')"], { retryOnFailure: false });
-      log.debug(`debugFilesystemStatus: ✓ Directory creation succeeded`);
-
-      await runMpremote(["connect", connect, "exec", "f = open('test_dir/test_write.tmp', 'w'); f.write('test'); f.close()"], { retryOnFailure: false });
-      log.debug(`debugFilesystemStatus: ✓ Write test in subdirectory succeeded`);
-
-      // Clean up
-      try {
-        await runMpremote(["connect", connect, "exec", "import os; os.remove('test_dir/test_write.tmp'); os.rmdir('test_dir')"], { retryOnFailure: false });
-        log.debug(`debugFilesystemStatus: ✓ Cleanup succeeded`);
-      } catch (cleanupError) {
-        log.debug(`debugFilesystemStatus: ⚠ Cleanup failed:`, cleanupError);
-      }
-    } catch (subdirError) {
-      log.error(`debugFilesystemStatus: ✗ Subdirectory write test failed:`, subdirError);
-    }
-
-    // Check MicroPython version and build
-    log.debug(`debugFilesystemStatus: Checking MicroPython version...`);
-    try {
-      const { stdout: versionOutput } = await runMpremote(["connect", connect, "exec", "import sys; print('MicroPython version:', sys.version)"], { retryOnFailure: false });
-      log.debug(`debugFilesystemStatus: Version info:\n${versionOutput}`);
-    } catch (versionError) {
-      log.error(`debugFilesystemStatus: Could not get version:`, versionError);
-    }
-
-  } catch (error) {
-    log.error(`debugFilesystemStatus: Error during filesystem check:`, error);
-  }
-}
-
-// Get cache statistics for debugging
-export function getFileTreeCacheStats(): {
-  isValid: boolean;
-  age: number;
-  itemCount: number;
-  lastUpdate: number;
-} {
-  const isValid = isCacheValid();
-  const age = Date.now() - lastTreeUpdate;
-  let itemCount = 0;
-
-  if (globalFileTreeCache) {
-    // Count all nodes in the tree
-    const countNodes = (node: TreeNode): number => {
-      let count = 1; // count this node
-      for (const child of node.children) {
-        count += countNodes(child);
-      }
-      return count;
-    };
-    itemCount = countNodes(globalFileTreeCache);
-  }
-
-  return {
-    isValid,
-    age,
-    itemCount,
-    lastUpdate: lastTreeUpdate
-  };
-}
-
-// Parse tree output into flat list with full paths
-function parseTreeLines(treeOutput: string): Array<{fullPath: string, name: string, isDir: boolean, depth: number}> {
-  const lines = treeOutput.split(/\r?\n/).filter(line => line.trim());
-  const result: Array<{fullPath: string, name: string, isDir: boolean, depth: number}> = [];
-  const dirStack: string[] = [];
-
-  log.debug(`Parsing ${lines.length} tree lines`);
-
-  for (const line of lines) {
-    // Skip irrelevant lines
-    if (!line.trim() || line.includes('tree') || line === ':/' || line === ':') continue;
-
-    log.debug(`Processing: "${line}"`);
-
-    // Parse the line to get level and name
-    const parseResult = parseTreeLine(line);
-    if (!parseResult) {
-      log.debug(`Could not parse line: "${line}"`);
-      continue;
-    }
-
-    const { level, name } = parseResult;
-    log.debug(`Parsed level: ${level}, name: "${name}"`);
-
-    // Adjust directory stack to match current level
-    // Keep only elements up to the current level
-    dirStack.splice(level);
-
-    // Build full path
-    const fullPath = dirStack.length === 0 ? `/${name}` : `${dirStack[dirStack.length - 1]}/${name}`;
-    log.debug(`Built full path: ${fullPath}`);
-
-    // Determine if it's a directory
-    const isDir = determineIsDirectory(name, lines, lines.indexOf(line));
-    log.debug(`Final determination: ${name} is ${isDir ? 'directory' : 'file'}`);
-
-    result.push({ fullPath, name, isDir, depth: level });
-
-    // Add to directory stack if it's a directory
-    if (isDir) {
-      dirStack.push(fullPath);
-      log.debug(`Added to stack: ${fullPath} (stack: [${dirStack.join(', ')}])`);
-    }
-  }
-
-  log.debug(`Parsed ${result.length} items:`, result.map(r => `${r.fullPath} (${r.isDir ? 'dir' : 'file'})`));
-  return result;
-}
-
-// Helper function to parse a single tree line
-function parseTreeLine(line: string): { level: number, name: string } | null {
-  if (!line.trim()) return null;
-
-  const originalLine = line;
-  let level = 0;
-  let pos = 0;
-
-  // Analyze character by character from the start
-  while (pos < line.length) {
-    const remaining = line.substring(pos);
-
-    // Check for specific tree patterns
-    if (remaining.startsWith('├──') || remaining.startsWith('└──')) {
-      // This is the current item at this level
-      const name = remaining.substring(3).trim();
-      return { level, name };
-    } else if (remaining.startsWith('│   ')) {
-      // Continuation of parent level - advance level
-      level += 1;
-      pos += 4;
-    } else if (remaining.startsWith('    ')) {
-      // 4 spaces can also indicate level
-      level += 1;
-      pos += 4;
-    } else {
-      // If no pattern matches, check for space-based indentation
-      const stripped = line.trim();
-      if (stripped && stripped !== line) {
-        // Count spaces/indentation
-        const indent = line.length - stripped.length;
-        level = Math.floor(indent / 4); // Typically 4 spaces per level
-        return { level, name: stripped };
-      }
-      break;
-    }
-  }
-
-  return null;
-}
-
-// Helper function to determine if an item is a directory
-function determineIsDirectory(name: string, allLines: string[], currentIndex: number): boolean {
-  // First, check if it has an extension (likely a file)
-  if (name.includes('.')) {
-    // Check for common file extensions
-    const parts = name.split('.');
-    if (parts.length >= 2) {
-      const ext = parts[parts.length - 1].toLowerCase();
-      const fileExtensions = new Set([
-        'py', 'txt', 'log', 'md', 'html', 'css', 'js', 'json',
-        'ico', 'png', 'jpg', 'jpeg', 'gif', 'svg', 'csv', 'xml',
-        'yml', 'yaml', 'toml', 'ini', 'cfg', 'conf'
-      ]);
-      if (fileExtensions.has(ext)) {
-        return false;
-      }
-    }
-  }
-
-  // Check for special files without extension
-  const specialFiles = new Set(['main', 'boot', 'README', 'LICENSE', 'Makefile']);
-  if (specialFiles.has(name)) {
-    return false;
-  }
-
-  // Look ahead in the tree to see if this item has children
-  for (let j = currentIndex + 1; j < allLines.length && j < currentIndex + 10; j++) {
-    const nextLine = allLines[j].trim();
-    if (!nextLine || nextLine.includes('tree') || nextLine === ':') break;
-
-    // Parse the next line
-    const nextParse = parseTreeLine(nextLine);
-    if (nextParse && nextParse.level > 0) {
-      // If next item has higher level, this is a directory
-      return true;
-    }
-
-    // If we hit an item at the same or lower level, stop looking
-    if (nextParse && nextParse.level <= 0) {
-      break;
-    }
-  }
-
-  // If no extension and not a special file, assume it's a directory
-  if (!name.includes('.') && name !== 'tree' && name.length > 0 && !name.startsWith('.')) {
-    return true;
-  }
-
-  return false;
-}
-
-
-// Build tree structure from parsed lines (helper function)
-function buildTreeFromParsedLines(parsedLines: Array<{fullPath: string, name: string, isDir: boolean, depth: number}>): TreeNode {
-  log.debug(`buildTreeFromParsedLines: Building tree from ${parsedLines.length} parsed lines`);
-
-  const root: TreeNode = {
-    name: "",
-    isDir: true,
-    children: [],
-    fullPath: "/"
-  };
-
-  const nodeMap = new Map<string, TreeNode>();
-  nodeMap.set("/", root);
-
-  for (const item of parsedLines) {
-    log.debug(`buildTreeFromParsedLines: Processing ${item.fullPath} (depth: ${item.depth})`);
-
-    const pathParts = item.fullPath.split('/').filter(p => p);
-    const parentPath = pathParts.length > 1 ? '/' + pathParts.slice(0, -1).join('/') : '/';
-
-    log.debug(`buildTreeFromParsedLines: Path parts: [${pathParts.join(', ')}], parent: ${parentPath}`);
-
-    const parentNode = nodeMap.get(parentPath);
-
-    if (parentNode) {
-      log.debug(`buildTreeFromParsedLines: Found parent ${parentPath}, adding ${item.name}`);
-
-      const newNode: TreeNode = {
-        name: item.name,
-        isDir: item.isDir,
-        children: [],
-        fullPath: item.fullPath
-      };
-
-      parentNode.children.push(newNode);
-
-      if (item.isDir) {
-        nodeMap.set(item.fullPath, newNode);
-        log.debug(`buildTreeFromParsedLines: Added directory ${item.fullPath} to nodeMap`);
-      }
-
-      log.debug(`buildTreeFromParsedLines: Added ${item.name} to ${parentPath}`);
-    } else {
-      log.debug(`buildTreeFromParsedLines: Parent ${parentPath} not found for ${item.fullPath}`);
-    }
-  }
-
-  log.debug(`buildTreeFromParsedLines: Final tree structure:`);
-  const printTree = (node: TreeNode, indent = 0) => {
-    const prefix = '  '.repeat(indent);
-    log.debug(`${prefix}${node.name || '/'} (${node.isDir ? 'dir' : 'file'}) - ${node.children.length} children`);
-    for (const child of node.children) {
-      printTree(child, indent + 1);
-    }
-  };
-  printTree(root);
-
-  return root;
-}
-
-// Helper function to parse tree output and extract entries for a specific path
-function parseTreeForPath(treeOutput: string, targetPath: string): { name: string; isDir: boolean }[] {
-  log.debug(`parseTreeForPath: Parsing tree for path ${targetPath}`);
-
-  try {
-    // Parse tree into flat list with full paths
-    const parsedLines = parseTreeLines(treeOutput);
-
-    // Filter items that belong to the target path
-    log.debug(`Filtering ${parsedLines.length} parsed lines for target path: ${targetPath}`);
-    log.debug(`All parsed items:`, parsedLines.map(item => `${item.fullPath} (depth: ${item.depth})`));
-
-    const targetItems = parsedLines.filter(item => {
-      log.debug(`Checking item: ${item.fullPath} (depth: ${item.depth})`);
-
-      if (targetPath === "/") {
-        // For root, get only items at depth 0 (direct children of root)
-        const matches = item.depth === 0;
-        log.debug(`Root filter: ${item.fullPath} depth ${item.depth} -> ${matches ? 'KEEP' : 'FILTER OUT'}`);
-        return matches;
-      } else {
-        // For subdirectories, get direct children of the target path
-        const targetPathParts = targetPath.split('/').filter(p => p);
-        const itemPathParts = item.fullPath.split('/').filter(p => p);
-
-        log.debug(`Subdir filter: target parts: [${targetPathParts.join(', ')}], item parts: [${itemPathParts.join(', ')}]`);
-
-        // Must be exactly one level deeper than target
-        if (itemPathParts.length !== targetPathParts.length + 1) {
-          log.debug(`Wrong depth: expected ${targetPathParts.length + 1}, got ${itemPathParts.length} -> FILTER OUT`);
-          return false;
-        }
-
-        // Must start with the same path parts as target
-        for (let i = 0; i < targetPathParts.length; i++) {
-          if (itemPathParts[i] !== targetPathParts[i]) {
-            log.debug(`Path mismatch at position ${i}: expected ${targetPathParts[i]}, got ${itemPathParts[i]} -> FILTER OUT`);
-            return false;
-          }
-        }
-
-        log.debug(`Subdir filter passed for: ${item.fullPath} -> KEEP`);
-        return true;
-      }
-    });
-
-    const result = targetItems.map(item => ({
-      name: item.name,
-      isDir: item.isDir
-    }));
-
-    log.debug(`parseTreeForPath: Found ${targetItems.length} items for ${targetPath}:`, targetItems.map(i => `${i.fullPath} (depth: ${i.depth})`));
-    log.debug(`parseTreeForPath: Returning ${result.length} entries:`, result.map(r => `${r.name} (${r.isDir ? 'dir' : 'file'})`));
-    return result;
-  } catch (error) {
-    log.error(`parseTreeForPath: Error parsing tree:`, error);
-    return [];
-  }
-}
-
+/**
+ * Names in one board folder (one exec). It used to parse the drawing of
+ * `mpremote fs tree` for the whole board and cache it for 30 s.
+ */
 export async function lsTyped(p: string): Promise<{ name: string; isDir: boolean }[]> {
-  const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
-  log.debug(`lsTyped: Getting entries for path ${p}`);
-
-  try {
-    // Check if cache needs to be populated or refreshed
-    if (!isCacheValid()) {
-      log.debug(`lsTyped: Cache invalid, populating...`);
-      await populateFileTreeCache();
-    } else {
-      log.debug(`lsTyped: Using cached tree data`);
-    }
-
-    // Try to get entries from cache first
-    const cachedResult = getEntriesFromCache(p);
-    if (cachedResult && cachedResult.length > 0) {
-      log.debug(`lsTyped: Found ${cachedResult.length} entries in cache for ${p}`);
-      return cachedResult;
-    }
-
-    log.debug(`lsTyped: No cached results for ${p}, trying direct tree parsing`);
-
-    // Fallback: direct tree parsing for this specific path
-    const { stdout } = await runMpremote(["connect", connect, "fs", "tree"], { retryOnFailure: true });
-    const result = parseTreeForPath(String(stdout || ""), p);
-
-    log.debug(`lsTyped: Direct parsing found ${result.length} entries for ${p}`);
-
-    // If still no results, try fs ls as last resort
-    if (result.length === 0) {
-      log.debug(`lsTyped: No results from tree parsing, trying fs ls fallback`);
-      try {
-        const pathArg = p && p !== "/" ? p : "";
-        const args = ["connect", connect, "fs", "ls"].concat(pathArg ? [pathArg] : []);
-
-        const { stdout: lsOutput } = await runMpremote(args, { retryOnFailure: true });
-        log.debug(`lsTyped: Fallback ls output:\n${lsOutput}`);
-
-        // Parse ls output as fallback
-        const lines = String(lsOutput || "").split(/\r?\n/).filter(line => line.trim());
-        const fallbackResult: { name: string; isDir: boolean }[] = [];
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.includes('ls')) continue;
-
-          const parts = trimmed.split(/\s+/).filter(part => part.length > 0);
-          if (parts.length >= 2) {
-            const size = parseInt(parts[0]) || 0;
-            const filename = parts.slice(1).join(' ');
-
-            if (filename) {
-              const isDir = size === 0 && filename.endsWith('/');
-              const cleanName = filename.replace(/\/$/, '');
-
-              fallbackResult.push({
-                name: cleanName,
-                isDir
-              });
-            }
-          }
-        }
-
-        log.debug(`lsTyped: Fallback parsed ${fallbackResult.length} entries:`, fallbackResult);
-        return fallbackResult;
-      } catch (fallbackError) {
-        log.error(`lsTyped: Fallback also failed:`, fallbackError);
-      }
-    }
-
-    return result;
-  } catch (error) {
-    log.error(`lsTyped: Error for path ${p}: ${error}`);
-    throw error;
+  const code = [
+    "import os",
+    `for e in os.ilistdir(${JSON.stringify(p || "/")}):`,
+    " print('MPYWB_LS', 'D' if e[1] & 0x4000 else 'F', e[0])",
+  ].join("\n");
+  const { stdout } = await runMpremote(["connect", selectedConnect(), "exec", code], { retryOnFailure: true });
+  const out: { name: string; isDir: boolean }[] = [];
+  for (const raw of String(stdout).split(/\r?\n/)) {
+    const m = /^MPYWB_LS ([DF]) (.+)$/.exec(raw.replace(/\r$/, ""));
+    if (m) out.push({ name: m[2], isDir: m[1] === "D" });
   }
+  return out;
 }
 
 export async function listSerialPorts(): Promise<{port: string, name: string}[]> {
@@ -1001,8 +418,6 @@ export async function mkdir(p: string): Promise<void> {
     const pathArg = p && p !== "/" ? p : "/";
     await runMpremote(["connect", connect, "fs", "mkdir", pathArg], { retryOnFailure: true });
 
-    // Invalidate cache since filesystem changed
-    clearFileTreeCache();
   } catch (error) {
     // Mark connection as unhealthy
     connectionManager.markUnhealthy(connect);
@@ -1157,7 +572,6 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
   // Large files: send only what changed since the last upload, else send them
   // compressed (both much faster over the serial link), else fs cp below
   if (await tryDeltaUpload(connect, localPath, deviceArg) || await tryCompressedUpload(connect, localPath, deviceArg)) {
-    clearFileTreeCache();
     return;
   }
   // For cp TO device FROM local, device path needs : prefix.
@@ -1173,8 +587,6 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
     await runMpremote(commandArgs, { retryOnFailure: true });
     await rememberBoardContent(deviceArg, localPath);
 
-    // Invalidate cache since filesystem changed
-    clearFileTreeCache();
   } catch (error: any) {
     log.error(`cpToDevice: Upload failed:`, error);
 
@@ -1194,7 +606,6 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
         await runMpremote(commandArgs, { retryOnFailure: false });
         await rememberBoardContent(deviceArg, localPath);
         log.debug(`cpToDevice: ✓ Copy succeeded after creating ${parentDir}`);
-        clearFileTreeCache();
         return; // Success!
       } catch (retryError: any) {
         log.error(`cpToDevice: Retry also failed:`, retryError);
@@ -1231,8 +642,6 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
         await runMpremote(["connect", connect, "fs", "cp", localPath, devicePathWithPrefixRetry], { retryOnFailure: false });
         log.debug(`cpToDevice: Upload succeeded after reset!`);
 
-        // Invalidate cache since filesystem changed
-        clearFileTreeCache();
         return; // Success, don't throw error
       } catch (resetError) {
         log.error(`cpToDevice: Reset recovery failed:`, resetError);
@@ -1250,8 +659,6 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
         await runMpremote(["connect", connect, "fs", "cp", localPath, devicePathWithPrefixRemount], { retryOnFailure: false });
         log.debug(`cpToDevice: Upload succeeded after remount!`);
 
-        // Invalidate cache since filesystem changed
-        clearFileTreeCache();
         return; // Success, don't throw error
       } catch (remountError) {
         log.error(`cpToDevice: Remount recovery failed:`, remountError);
@@ -1298,8 +705,6 @@ export async function uploadReplacing(localPath: string, devicePath: string): Pr
     const devicePathWithPrefix = deviceArg === "/" ? ":" : `:${deviceArg}`;
     await runMpremote(["connect", connect, "fs", "cp", "-f", localPath, devicePathWithPrefix], { retryOnFailure: true });
 
-    // Invalidate cache since filesystem changed
-    clearFileTreeCache();
   } catch (error: any) {
     log.error(`uploadReplacing: Upload failed:`, error);
 
@@ -1336,7 +741,6 @@ export async function uploadReplacing(localPath: string, devicePath: string): Pr
         const devicePathWithPrefix = deviceArg === "/" ? ":" : `:${deviceArg}`;
         await runMpremote(["connect", connect, "fs", "cp", "-f", localPath, devicePathWithPrefix], { retryOnFailure: false });
         log.debug(`uploadReplacing: ✓ Upload succeeded after creating directories!`);
-        clearFileTreeCache();
         return; // Success!
       } catch (retryError: any) {
         log.error(`uploadReplacing: Retry also failed:`, retryError);
@@ -1432,8 +836,6 @@ export async function deleteAny(p: string): Promise<void> {
     forgetBoardContent(p);
     await runMpremote(args, { retryOnFailure: true });
 
-    // Invalidate cache since filesystem changed
-    clearFileTreeCache();
   } catch (error: any) {
     const errorMessage = String(error?.message || error).toLowerCase();
 
@@ -1446,8 +848,6 @@ export async function deleteAny(p: string): Promise<void> {
         await deleteDirectoryRecursive(p, connect);
         log.debug(`deleteAny: Successfully deleted directory recursively: ${p}`);
 
-        // Invalidate cache since filesystem changed
-        clearFileTreeCache();
         return;
       } catch (recursiveError: any) {
         log.error(`deleteAny: Recursive delete also failed for ${p}:`, recursiveError);
@@ -1553,7 +953,7 @@ export async function deleteAllInPath(rootPath: string): Promise<{deleted: strin
       // First, get the list of items in the root directory
       const items = await listTreeStats("/");
       
-      // Filter to get only direct children of the root (depth 1)
+      // Direct children of the root ("/lib", "/main.py"); rm -r takes what is inside
       const rootItems = items.filter(item => {
         const pathParts = item.path.split('/').filter(part => part.length > 0);
         return pathParts.length === 1; // Direct children of root
@@ -1583,8 +983,6 @@ export async function deleteAllInPath(rootPath: string): Promise<{deleted: strin
       }
     }
 
-    // Invalidate cache since filesystem changed
-    clearFileTreeCache();
 
     return { 
       deleted, 
@@ -1625,100 +1023,14 @@ export async function reset(): Promise<void> {
   }
 }
 
+/**
+ * Every file and folder under `root` on the board, with absolute paths ("/lib/util.py").
+ * It used to parse the drawing of `mpremote fs tree` ("│   └── util.py"), which gave
+ * nested files as bogus root names: Clear Device Files then failed on "└── util.py".
+ */
 export async function listTreeStats(root: string): Promise<Array<{ path: string; isDir: boolean; size: number; mtime: number }>> {
-  const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
-  if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
-
-  // Get connection info for optimization
-  const connection = connectionManager.getConnection(connect);
-
-  try {
-    // First try to use the cached tree-paths.json file
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    if (workspaceFolder) {
-      const treePathsFile = path.join(workspaceFolder.uri.fsPath, '.mpy-workbench', 'tree-paths.json');
-
-      try {
-        // Check if file exists and is recent (within 30 seconds)
-        const stats = fs.statSync(treePathsFile);
-        const now = Date.now();
-        const fileAge = now - stats.mtime.getTime();
-
-        if (fileAge < 30000) { // 30 seconds
-          log.debug(`listTreeStats: Using cached tree-paths.json (age: ${fileAge}ms)`);
-
-          // Read and parse the cached file
-          const cachedData = JSON.parse(fs.readFileSync(treePathsFile, 'utf8'));
-
-          // Convert parsed lines to the expected format
-          const result: Array<{ path: string; isDir: boolean; size: number; mtime: number }> = [];
-
-          for (const item of cachedData) {
-            // For now, use default values for size and mtime since we don't have them in the cached data
-            // In a future enhancement, we could store this information too
-            result.push({
-              path: item.fullPath,
-              isDir: item.isDir,
-              size: 0, // Default size
-              mtime: Date.now() / 1000 // Current time as fallback
-            });
-          }
-
-          log.debug(`listTreeStats: Loaded ${result.length} items from cache`);
-          return result;
-        } else {
-          log.debug(`listTreeStats: Cached file too old (${fileAge}ms), refreshing...`);
-        }
-      } catch (cacheError) {
-        log.debug(`listTreeStats: Could not read cached file:`, cacheError);
-      }
-    }
-
-    // Fallback to original method if cache is not available or too old
-    log.debug(`listTreeStats: Using original mpremote fs tree method`);
-
-    // Use mpremote fs tree command to get hierarchical file listing
-    const rootArg = root && root !== "/" ? root : "";
-    const { stdout } = await runMpremote(["connect", connect, "fs", "tree"].concat(rootArg ? [rootArg] : []), { retryOnFailure: true });
-
-    // Parse the tree output to extract file information
-    const lines = String(stdout || "").split(/\r?\n/).filter(line => line.trim());
-    const result: Array<{ path: string; isDir: boolean; size: number; mtime: number }> = [];
-
-    for (const line of lines) {
-      try {
-        const trimmed = line.trim();
-        // Skip empty lines and command echo
-        if (!trimmed || trimmed.includes('tree')) continue;
-
-        // Parse tree output format (simplified parsing)
-        // Tree output typically shows hierarchical structure with file sizes
-        const parts = trimmed.split(/\s+/).filter(part => part.length > 0);
-        if (parts.length >= 2) {
-          const size = parseInt(parts[0]) || 0;
-          const filename = parts.slice(1).join(' ');
-          const isDir = filename.endsWith('/');
-
-          // Remove trailing slash from directory names
-          const cleanName = filename.replace(/\/$/, '');
-
-          result.push({
-            path: cleanName,
-            isDir,
-            size,
-            mtime: Date.now() / 1000 // Current time as fallback
-          });
-        }
-      } catch {
-        // Skip lines that can't be parsed
-      }
-    }
-
-    return result;
-  } catch (error) {
-    connectionManager.markUnhealthy(connect);
-    throw error;
-  }
+  const walked = await boardWalk(root);
+  return [...walked].map(([p, e]) => ({ path: p, isDir: e.isDir, size: e.size, mtime: 0 }));
 }
 
 export function cancelAll(): void {
@@ -1881,8 +1193,6 @@ export async function mvOnDevice(src: string, dst: string): Promise<void> {
   } catch (error: any) {
     throw new Error(`Move/rename failed: ${error?.message || error}`);
   } finally {
-    // Invalidate cache: the filesystem may have changed
-    clearFileTreeCache();
   }
 }
 
@@ -1898,7 +1208,6 @@ export async function makeFoldersFor(devicePaths: string[]): Promise<string[]> {
   if (dirs.length === 0) return dirs;
   const connect = selectedConnect();
   await runMpremote(["connect", connect, "exec", buildMakeFoldersCode(dirs)], { retryOnFailure: true });
-  clearFileTreeCache();
   return dirs;
 }
 
@@ -1906,6 +1215,12 @@ export async function makeFoldersFor(devicePaths: string[]): Promise<string[]> {
  * SHA-256 of board files, a few dozen per mpremote call: path → hex hash, null if
  * missing, undefined if the board cannot hash (or did not answer for that path).
  */
+/** Every file and folder under `root` on the board (one exec): path → size, folders size 0. */
+export async function boardWalk(root: string): Promise<Map<string, BoardEntry>> {
+  const { stdout } = await runMpremote(["connect", selectedConnect(), "exec", buildBoardWalkCode(root)], { retryOnFailure: true });
+  return parseBoardWalk(stdout);
+}
+
 export async function boardHashes(devicePaths: string[]): Promise<Map<string, string | null | undefined>> {
   const result = new Map<string, string | null | undefined>();
   if (devicePaths.length === 0) return result;
@@ -1997,7 +1312,6 @@ async function copyMany(
     done += batch.pairs.length;
   }
   onProgress?.(done, total, "");
-  if (direction === "up") clearFileTreeCache();
   return result;
 }
 

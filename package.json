@@ -50,13 +50,6 @@
     "url": "https://github.com/DanielBustillos/mpy-workbench"
   },
   "contributes": {
-    "viewsWelcome": [
-      {
-        "view": "mpyWorkbenchFsView",
-        "contents": "No serial port selected.\n\n[Select Serial Port](command:mpyWorkbench.pickPort)",
-        "when": "!mpyWorkbench.hasPort"
-      }
-    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -74,13 +67,8 @@
       "mpyWorkbenchFs": [
         {
           "id": "mpyWorkbenchFsView",
-          "name": "Board Files",
+          "name": "Files",
           "icon": "$(files)"
-        },
-        {
-          "id": "mpyWorkbenchLocalFilesView",
-          "name": "Local Files",
-          "icon": "$(folder)"
         },
         {
           "id": "mpyWorkbenchActionsView",
@@ -136,7 +124,7 @@
       },
       {
         "command": "mpyWorkbench.renameNode",
-        "title": "Rename File/Folder",
+        "title": "Rename (Board and Computer)",
         "category": "MPY Workbench",
         "icon": "$(edit)"
       },
@@ -188,13 +176,13 @@
       },
       {
         "command": "mpyWorkbench.syncBaseline",
-        "title": "Sync all files (Local → Board)",
+        "title": "Upload All Changed Files (Computer → Board)",
         "category": "MPY Workbench",
         "icon": "$(cloud-upload)"
       },
       {
         "command": "mpyWorkbench.syncBaselineFromBoard",
-        "title": "Sync all files (Board → Local)",
+        "title": "Download All Files (Board → Computer)",
         "category": "MPY Workbench",
         "icon": "$(cloud-download)"
       },
@@ -205,31 +193,20 @@
         "icon": "$(debug-pause)"
       },
       {
-        "command": "mpyWorkbench.openFileFromLocal",
-        "title": "Open File from Local (default)",
-        "category": "MPY Workbench",
-        "icon": "$(file-directory)"
-      },
-      {
-        "command": "mpyWorkbench.syncFileLocalToBoard",
-        "title": "Sync File Local → Board",
-        "category": "MPY Workbench",
-        "icon": "$(cloud-upload)"
-      },
-      {
         "command": "mpyWorkbench.syncFileBoardToLocal",
-        "title": "Sync File Board → Local",
+        "title": "Download from Board",
         "category": "MPY Workbench",
         "icon": "$(cloud-download)"
       },
       {
         "command": "mpyWorkbench.delete",
         "title": "Delete from Board",
-        "category": "MPY Workbench"
+        "category": "MPY Workbench",
+        "icon": "$(trash)"
       },
       {
         "command": "mpyWorkbench.deleteBoardAndLocal",
-        "title": "Delete from Board and Local",
+        "title": "Delete from Board and Computer",
         "category": "MPY Workbench",
         "icon": {
           "light": "./media/trash-red.svg",
@@ -295,21 +272,6 @@
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "mpyWorkbench.localOpen",
-        "title": "Open",
-        "category": "MPY Workbench"
-      },
-      {
-        "command": "mpyWorkbench.localCut",
-        "title": "Cut",
-        "category": "MPY Workbench"
-      },
-      {
-        "command": "mpyWorkbench.localCopy",
-        "title": "Copy",
-        "category": "MPY Workbench"
-      },
-      {
         "command": "mpyWorkbench.localCopyPath",
         "title": "Copy Path",
         "category": "MPY Workbench"
@@ -326,14 +288,8 @@
       },
       {
         "command": "mpyWorkbench.localDelete",
-        "title": "Delete",
+        "title": "Delete from This Computer",
         "category": "MPY Workbench"
-      },
-      {
-        "command": "mpyWorkbench.downloadFileFromBoard",
-        "title": "Download File from Board",
-        "category": "MPY Workbench",
-        "icon": "$(cloud-download)"
       },
       {
         "command": "mpyWorkbench.cancelAllTasks",
@@ -372,6 +328,12 @@
         "command": "mpyWorkbench.showChangelog",
         "title": "What's New",
         "category": "MPY Workbench"
+      },
+      {
+        "command": "mpyWorkbench.compareWithBoard",
+        "category": "MPY Workbench",
+        "title": "Compare with Board",
+        "icon": "$(diff)"
       }
     ],
     "menus": {
@@ -382,131 +344,101 @@
           "group": "navigation@0"
         },
         {
-          "command": "mpyWorkbench.pickPort",
+          "command": "mpyWorkbench.syncBaseline",
           "when": "view == mpyWorkbenchFsView",
           "group": "navigation@1"
+        },
+        {
+          "command": "mpyWorkbench.pickPort",
+          "when": "view == mpyWorkbenchFsView",
+          "group": "navigation@2"
         },
         {
           "submenu": "mpyWorkbench.boardFilesMenu",
           "when": "view == mpyWorkbenchFsView",
           "group": "navigation@9"
-        },
-        {
-          "submenu": "mpyWorkbench.localFilesMenu",
-          "when": "view == mpyWorkbenchLocalFilesView",
-          "group": "navigation@9"
         }
       ],
       "view/item/context": [
         {
-          "command": "mpyWorkbench.renameNode",
-          "when": "view == mpyWorkbenchFsView && (viewItem == file || viewItem == dir)",
-          "group": "2_edit@1"
+          "command": "mpyWorkbench.compareWithBoard",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\b(modified|differs)\\b/",
+          "group": "inline@0"
         },
         {
-          "command": "mpyWorkbench.openFile",
-          "when": "view == mpyWorkbenchFsView && viewItem == file",
-          "group": "1_open@1"
-        },
-        {
-          "command": "mpyWorkbench.openFileFromLocal",
-          "when": "view == mpyWorkbenchFsView && viewItem == file",
-          "group": "1_open@2"
-        },
-        {
-          "command": "mpyWorkbench.syncFileLocalToBoard",
-          "when": "view == mpyWorkbenchFsView && viewItem == file",
-          "group": "2_sync@1"
+          "command": "mpyWorkbench.uploadToBoard",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\blocal\\b/ && viewItem =~ /\\b(modified|differs|localOnly)\\b/",
+          "group": "inline@1"
         },
         {
           "command": "mpyWorkbench.syncFileBoardToLocal",
-          "when": "view == mpyWorkbenchFsView && viewItem == file",
-          "group": "2_sync@2"
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\b(differs|boardOnly)\\b/",
+          "group": "inline@2"
+        },
+        {
+          "command": "mpyWorkbench.delete",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\bboardOnly\\b/",
+          "group": "inline@3"
         },
         {
           "command": "mpyWorkbench.newFileInTree",
-          "when": "view == mpyWorkbenchFsView && (viewItem == dir || viewItem == file)",
+          "when": "view == mpyWorkbenchFsView",
           "group": "0_create@0"
         },
         {
           "command": "mpyWorkbench.newFolderInTree",
-          "when": "view == mpyWorkbenchFsView && (viewItem == dir || viewItem == file)",
+          "when": "view == mpyWorkbenchFsView",
           "group": "0_create@1"
         },
         {
+          "command": "mpyWorkbench.uploadToBoard",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\blocal\\b/",
+          "group": "1_sync@0"
+        },
+        {
+          "command": "mpyWorkbench.syncFileBoardToLocal",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\bboard\\b/",
+          "group": "1_sync@1"
+        },
+        {
+          "command": "mpyWorkbench.compareWithBoard",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\blocal\\b/ && viewItem =~ /\\bboard\\b/",
+          "group": "1_sync@2"
+        },
+        {
+          "command": "mpyWorkbench.renameNode",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\bboard\\b/",
+          "group": "2_edit@0"
+        },
+        {
+          "command": "mpyWorkbench.localRename",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\blocal\\b/ && !(viewItem =~ /\\bboard\\b/)",
+          "group": "2_edit@1"
+        },
+        {
           "command": "mpyWorkbench.delete",
-          "when": "view == mpyWorkbenchFsView && (viewItem == file || viewItem == dir)",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\bboard\\b/",
+          "group": "3_delete@0"
+        },
+        {
+          "command": "mpyWorkbench.localDelete",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\blocal\\b/",
           "group": "3_delete@1"
         },
         {
           "command": "mpyWorkbench.deleteBoardAndLocal",
-          "when": "view == mpyWorkbenchFsView && (viewItem == file || viewItem == dir)",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\blocal\\b/ && viewItem =~ /\\bboard\\b/",
           "group": "3_delete@2"
         },
         {
-          "command": "mpyWorkbench.newFileBoardAndLocal",
-          "when": "view == mpyWorkbenchFsView && !viewItem",
-          "group": "0_create@0"
-        },
-        {
-          "command": "mpyWorkbench.newFileInTree",
-          "when": "view == mpyWorkbenchFsView && !viewItem",
-          "group": "0_create@1"
-        },
-        {
-          "command": "mpyWorkbench.newFolderInTree",
-          "when": "view == mpyWorkbenchFsView && !viewItem",
-          "group": "0_create@2"
-        },
-        {
-          "command": "mpyWorkbench.uploadToBoard",
-          "when": "view == mpyWorkbenchLocalFilesView && (viewItem == file || viewItem == dir)",
-          "group": "inline"
-        },
-        {
-          "command": "mpyWorkbench.uploadToBoard",
-          "when": "view == mpyWorkbenchLocalFilesView && (viewItem == file || viewItem == dir)",
-          "group": "0_board@0"
-        },
-        {
-          "command": "mpyWorkbench.localOpen",
-          "when": "view == mpyWorkbenchLocalFilesView && (viewItem == file || viewItem == dir)",
-          "group": "1_open@0"
-        },
-        {
-          "command": "mpyWorkbench.localCut",
-          "when": "view == mpyWorkbenchLocalFilesView && (viewItem == file || viewItem == dir)",
-          "group": "2_clipboard@0"
-        },
-        {
-          "command": "mpyWorkbench.localCopy",
-          "when": "view == mpyWorkbenchLocalFilesView && (viewItem == file || viewItem == dir)",
-          "group": "2_clipboard@1"
-        },
-        {
           "command": "mpyWorkbench.localCopyPath",
-          "when": "view == mpyWorkbenchLocalFilesView && (viewItem == file || viewItem == dir)",
-          "group": "3_path@0"
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\blocal\\b/",
+          "group": "4_path@0"
         },
         {
           "command": "mpyWorkbench.localCopyRelativePath",
-          "when": "view == mpyWorkbenchLocalFilesView && (viewItem == file || viewItem == dir)",
-          "group": "3_path@1"
-        },
-        {
-          "command": "mpyWorkbench.localRename",
-          "when": "view == mpyWorkbenchLocalFilesView && (viewItem == file || viewItem == dir)",
-          "group": "4_edit@0"
-        },
-        {
-          "command": "mpyWorkbench.localDelete",
-          "when": "view == mpyWorkbenchLocalFilesView && (viewItem == file || viewItem == dir)",
-          "group": "4_edit@1"
-        },
-        {
-          "command": "mpyWorkbench.downloadFileFromBoard",
-          "when": "view == mpyWorkbenchFsView && viewItem == file",
-          "group": "2_sync@3"
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\blocal\\b/",
+          "group": "4_path@1"
         }
       ],
       "commandPalette": [
@@ -527,14 +459,6 @@
           "when": "false"
         },
         {
-          "command": "mpyWorkbench.openFileFromLocal",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.syncFileLocalToBoard",
-          "when": "false"
-        },
-        {
           "command": "mpyWorkbench.syncFileBoardToLocal",
           "when": "false"
         },
@@ -547,23 +471,7 @@
           "when": "false"
         },
         {
-          "command": "mpyWorkbench.downloadFileFromBoard",
-          "when": "false"
-        },
-        {
           "command": "mpyWorkbench.uploadToBoard",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.localOpen",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.localCut",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.localCopy",
           "when": "false"
         },
         {
@@ -580,6 +488,10 @@
         },
         {
           "command": "mpyWorkbench.localDelete",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.compareWithBoard",
           "when": "false"
         }
       ],
@@ -589,78 +501,20 @@
           "group": "0_create@0"
         },
         {
-          "command": "mpyWorkbench.newFileInTree",
+          "command": "mpyWorkbench.newFolderInTree",
           "group": "0_create@1"
         },
         {
-          "command": "mpyWorkbench.newFolderInTree",
-          "group": "0_create@2"
+          "command": "mpyWorkbench.syncBaseline",
+          "group": "1_sync@0"
         },
         {
-          "command": "mpyWorkbench.openFile",
-          "group": "1_open@0"
+          "command": "mpyWorkbench.syncBaselineFromBoard",
+          "group": "1_sync@1"
         },
         {
-          "command": "mpyWorkbench.openFileFromLocal",
-          "group": "1_open@1"
-        },
-        {
-          "command": "mpyWorkbench.syncFileLocalToBoard",
-          "group": "2_sync@0"
-        },
-        {
-          "command": "mpyWorkbench.syncFileBoardToLocal",
-          "group": "2_sync@1"
-        },
-        {
-          "command": "mpyWorkbench.downloadFileFromBoard",
-          "group": "2_sync@2"
-        },
-        {
-          "command": "mpyWorkbench.renameNode",
-          "group": "3_edit@0"
-        },
-        {
-          "command": "mpyWorkbench.delete",
-          "group": "4_delete@0"
-        },
-        {
-          "command": "mpyWorkbench.deleteBoardAndLocal",
-          "group": "4_delete@1"
-        }
-      ],
-      "mpyWorkbench.localFilesMenu": [
-        {
-          "command": "mpyWorkbench.uploadToBoard",
-          "group": "0_board@0"
-        },
-        {
-          "command": "mpyWorkbench.localOpen",
-          "group": "1_open@0"
-        },
-        {
-          "command": "mpyWorkbench.localCut",
-          "group": "2_clipboard@0"
-        },
-        {
-          "command": "mpyWorkbench.localCopy",
-          "group": "2_clipboard@1"
-        },
-        {
-          "command": "mpyWorkbench.localCopyPath",
-          "group": "3_path@0"
-        },
-        {
-          "command": "mpyWorkbench.localCopyRelativePath",
-          "group": "3_path@1"
-        },
-        {
-          "command": "mpyWorkbench.localRename",
-          "group": "4_edit@0"
-        },
-        {
-          "command": "mpyWorkbench.localDelete",
-          "group": "4_edit@1"
+          "command": "mpyWorkbench.refresh",
+          "group": "2_view@0"
         }
       ]
     },
@@ -708,11 +562,6 @@
           "type": "boolean",
           "default": true,
           "description": "Keep the board's serial port open in one background process (much faster: no new mpremote process, port opening and soft reset per action) and use one \"MPY Board\" terminal for Run file and the REPL. Turn off to use one mpremote process per action, as before 0.4.0. Use \"Release Serial Port\" to let another program use the board."
-        },
-        "mpyWorkbench.usePyRawList": {
-          "type": "boolean",
-          "default": false,
-          "description": "List directories using a Python raw REPL script (requires python3 + mpremote)."
         },
         "mpyWorkbench.baudRate": {
           "type": "number",
@@ -763,12 +612,7 @@
     "submenus": [
       {
         "id": "mpyWorkbench.boardFilesMenu",
-        "label": "Board Files",
-        "icon": "$(menu)"
-      },
-      {
-        "id": "mpyWorkbench.localFilesMenu",
-        "label": "Local Files",
+        "label": "Files",
         "icon": "$(menu)"
       }
     ],
@@ -847,7 +691,7 @@
           {
             "id": "files",
             "title": "Manage the board's files",
-            "description": "See, upload, download and sync the files on the board.\n[Show Board Files](command:workbench.view.extension.mpyWorkbenchFs)",
+            "description": "See, upload, download and sync the files on the board.\n[Show Files](command:workbench.view.extension.mpyWorkbenchFs)",
             "media": {
               "markdown": "media/walkthrough/files.md"
             },
