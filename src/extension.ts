@@ -28,17 +28,26 @@ import {
   getSyncRoot,
   autoStopIfEnabled,
   abortRunFileTerminal,
-  clearRunFileTerminalIf
+  clearRunFileTerminalIf,
+  rememberBoardSha,
+  forgetBoardSha,
+  knowsBoardFile
 } from "./mpremoteCommands";
 import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython } from "./pythonInterpreter";
 import { log } from "./logger";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
-import { SyncIndicator, shortError } from "./syncIndicator";
+import { SyncIndicator, shortError, uploadFailureMessage } from "./syncIndicator";
+import { needsDownload, needsUpload } from "./batchTransfer";
+import { MIN_COMPRESS_BYTES } from "./compressedUpload";
+import { createHash } from "node:crypto";
 
 export function activate(context: vscode.ExtensionContext) {
   // Check if mpremote is available
   checkMpremoteAvailability().catch(() => {});
+  // Copies of the large files last uploaded, kept per workspace so that after a
+  // restart a save still sends only what changed
+  mp.setBoardContentStore(path.join((context.storageUri ?? context.globalStorageUri).fsPath, "board-content"));
   // Helper to get workspace folder or throw error
   function getWorkspaceFolder(): vscode.WorkspaceFolder {
     const ws = vscode.workspace.workspaceFolders?.[0];
@@ -335,7 +344,10 @@ export function activate(context: vscode.ExtensionContext) {
       } catch {
         return; // deleted locally since: nothing left to upload
       }
+      const sha = createHash("sha256").update(await fs.readFile(item.localPath)).digest("hex");
       await withAutoSuspend(() => mp.cpToDevice(item.localPath, item.devicePath));
+      // Run file can then skip its board check for this file
+      rememberBoardSha(item.devicePath, sha);
       tree.addNode(item.devicePath, false);
     });
     // Pending files are saves that auto-sync could not upload: show the outcome too
@@ -425,8 +437,10 @@ export function activate(context: vscode.ExtensionContext) {
   }
   async function ensureIdle(): Promise<void> {
     // Keep this lightweight: do not chain kill/ctrl-c automatically.
-    // Optionally perform a quick check to nudge the connection.
-    try { await mp.ls("/"); } catch {}
+    // It used to "nudge" the connection with ls("/"), but that ran `mpremote fs tree`
+    // of the whole board before every operation (each upload clears the tree cache):
+    // ~0.9 s per save on an ESP32-S3, growing with the number of files. The
+    // operation itself reports a busy or missing port.
     if (listingInProgress) {
       const d = vscode.workspace.getConfiguration().get<number>("mpyWorkbench.preListDelayMs", 150);
       if (d > 0) await new Promise(r => setTimeout(r, d));
@@ -503,6 +517,7 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         await withAutoSuspend(() => mp.deleteAny(node.path));
         tree.removeNode(node.path);
+        forgetBoardSha(node.path);
         vscode.window.showInformationMessage(`Successfully deleted ${node.path} from board`);
         return true;
       } catch (err: any) {
@@ -808,7 +823,8 @@ export function activate(context: vscode.ExtensionContext) {
         const syncRoot = getSyncRoot(ws);
         const man = await buildManifest(syncRoot, matcher2);
 
-        // Upload all files with progress using single mpremote fs cp command
+        // Upload all files with progress, many files per mpremote process
+        let summary = "";
         await vscode.window.withProgress({
           location: vscode.ProgressLocation.Notification,
           title: "Uploading all files to board...",
@@ -825,227 +841,68 @@ export function activate(context: vscode.ExtensionContext) {
           progress.report({ increment: 0, message: `Found ${total} files to upload` });
 
           await withAutoSuspend(async () => {
-            // First, create all necessary directories on the device in hierarchical order
-            progress.report({ increment: 5, message: "Creating directories on device..." });
-
-            // Collect all unique directory paths that need to be created
-            const allDirectories = new Set<string>();
+            // Skip manifest entries that no longer exist locally
+            const validFiles: string[] = [];
+            const missingFiles: string[] = [];
             for (const relativePath of files) {
-              const devicePath = path.posix.join(rootPath, relativePath);
-              const deviceDir = path.posix.dirname(devicePath);
-
-              if (deviceDir !== '.' && deviceDir !== rootPath) {
-                // Add all parent directories to the set
-                let currentDir = deviceDir;
-                while (currentDir !== rootPath && currentDir !== '/') {
-                  allDirectories.add(currentDir);
-                  currentDir = path.posix.dirname(currentDir);
-                }
-              }
-            }
-
-            // Sort directories by depth (shallowest first) to ensure parent directories are created before children
-            const sortedDirectories = Array.from(allDirectories).sort((a, b) => {
-              const depthA = a.split('/').filter(p => p).length;
-              const depthB = b.split('/').filter(p => p).length;
-              return depthA - depthB;
-            });
-
-            log.debug(`syncBaseline: Need to create ${sortedDirectories.length} directories:`, sortedDirectories);
-
-            // Create directories in hierarchical order with retry logic
-            let createdCount = 0;
-            let failedDirectories: string[] = [];
-
-            log.debug(`syncBaseline: Starting directory creation for ${sortedDirectories.length} directories...`);
-
-            for (const deviceDir of sortedDirectories) {
-              let created = false;
-              let attempts = 0;
-              const maxAttempts = 3;
-
-              while (!created && attempts < maxAttempts) {
-                attempts++;
-                try {
-                  log.debug(`syncBaseline: Creating directory ${deviceDir} (attempt ${attempts}/${maxAttempts})`);
-                  await mp.mkdir(deviceDir);
-                  tree.addNode(deviceDir, true); // Add folder to tree
-                  created = true;
-                  createdCount++;
-                  log.debug(`syncBaseline: ✓ Created directory ${deviceDir} (${createdCount}/${sortedDirectories.length})`);
-                } catch (error: any) {
-                  log.debug(`syncBaseline: ✗ Directory ${deviceDir} creation failed (attempt ${attempts}):`, error.message);
-
-                  if (attempts >= maxAttempts) {
-                    failedDirectories.push(deviceDir);
-                    log.error(`syncBaseline: ✗✗ Giving up on directory ${deviceDir} after ${maxAttempts} attempts`);
-                  } else {
-                    // Wait a bit before retrying
-                    await new Promise(resolve => setTimeout(resolve, 100));
-                  }
-                }
-              }
-            }
-
-            log.debug(`syncBaseline: Directory creation completed. Created ${createdCount} out of ${sortedDirectories.length} directories.`);
-
-            if (failedDirectories.length > 0) {
-              log.error(`syncBaseline: Failed to create ${failedDirectories.length} directories:`, failedDirectories);
-            }
-
-            // Verify that ALL directories exist before proceeding with bulk upload
-            log.debug(`syncBaseline: Verifying ALL directories exist before bulk upload...`);
-            let allDirectoriesExist = true;
-            const verificationFailures: string[] = [];
-
-            for (const deviceDir of sortedDirectories) {
               try {
-                const exists = await mp.fileExists(deviceDir);
-                if (!exists) {
-                  log.error(`syncBaseline: ✗ Directory ${deviceDir} does not exist!`);
-                  verificationFailures.push(deviceDir);
-                  allDirectoriesExist = false;
-                } else {
-                  log.debug(`syncBaseline: ✓ Directory ${deviceDir} verified`);
-                }
-              } catch (error: any) {
-                log.error(`syncBaseline: ✗ Error checking directory ${deviceDir}:`, error.message);
-                verificationFailures.push(deviceDir);
-                allDirectoriesExist = false;
-              }
-            }
-
-            if (!allDirectoriesExist) {
-              log.error(`syncBaseline: Cannot proceed with bulk upload - ${verificationFailures.length} directories missing:`, verificationFailures);
-
-              // Try to create the missing directories one more time
-              log.debug(`syncBaseline: Attempting to create missing directories...`);
-              for (const missingDir of verificationFailures) {
-                try {
-                  log.debug(`syncBaseline: Creating missing directory: ${missingDir}`);
-                  await mp.mkdir(missingDir);
-                  tree.addNode(missingDir, true);
-                  log.debug(`syncBaseline: ✓ Successfully created missing directory: ${missingDir}`);
-                } catch (createError: any) {
-                  log.error(`syncBaseline: ✗ Failed to create missing directory ${missingDir}:`, createError.message);
-                }
-              }
-
-              // Verify again after the retry
-              log.debug(`syncBaseline: Re-verifying directories after retry...`);
-              let stillMissing = [];
-              for (const missingDir of verificationFailures) {
-                try {
-                  const exists = await mp.fileExists(missingDir);
-                  if (!exists) {
-                    stillMissing.push(missingDir);
-                  }
-                } catch (error: any) {
-                  log.error(`syncBaseline: Error checking ${missingDir} after retry:`, error.message);
-                  stillMissing.push(missingDir);
-                }
-              }
-
-              if (stillMissing.length > 0) {
-                log.error(`syncBaseline: Still missing ${stillMissing.length} directories after retry:`, stillMissing);
-                throw new Error(`Missing directories after retry: ${stillMissing.join(', ')}`);
-              }
-
-              log.debug(`syncBaseline: ✓ All directories now exist after retry`);
-            }
-
-            log.debug(`syncBaseline: ✓ All directories verified - proceeding with bulk upload`);
-
-            progress.report({ increment: 10, message: "Starting bulk upload..." });
-
-            // Use individual cp commands instead of bulk upload
-            log.debug(`syncBaseline: Using individual cp commands for upload`);
-
-            // Verify all local files exist before building command
-            const validFiles = [];
-            const missingFiles = [];
-            for (const relativePath of files) {
-              const localPath = path.join(syncRoot, relativePath);
-
-              try {
-                await fs.access(localPath);
+                await fs.access(path.join(syncRoot, relativePath));
                 validFiles.push(relativePath);
-                log.debug(`syncBaseline: ✓ Local file exists: ${localPath}`);
-              } catch (error) {
-                log.error(`syncBaseline: ✗ Local file missing: ${localPath}`);
+              } catch {
                 missingFiles.push(relativePath);
               }
             }
-
-            log.debug(`syncBaseline: ${validFiles.length}/${files.length} local files are accessible`);
-
-            // Warn user about missing files
             if (missingFiles.length > 0) {
               log.warn(`syncBaseline: Skipping ${missingFiles.length} missing files:`, missingFiles.slice(0, 5));
-              if (missingFiles.length > 5) {
-                log.warn(`syncBaseline: ... and ${missingFiles.length - 5} more`);
-              }
               vscode.window.showWarningMessage(
                 `Found ${missingFiles.length} files in manifest that don't exist locally. These will be skipped. Consider rebuilding the manifest.`
               );
             }
+            const items = validFiles.map(rel => ({ local: path.join(syncRoot, rel), device: path.posix.join(rootPath, rel) }));
 
-            // Update total for progress reporting
-            const actualTotal = validFiles.length;
+            // Every board folder in one call (not one mpremote process per folder)
+            progress.report({ increment: 5, message: "Creating folders on the board..." });
+            const dirs = await mp.makeFoldersFor(items.map(i => i.device));
+            for (const d of dirs) tree.addNode(d, true);
 
-            log.debug(`syncBaseline: Starting individual uploads for ${actualTotal} files...`);
-
-            let uploaded = 0;
-            let failed = 0;
-
-            for (const relativePath of validFiles) {
-              const localPath = path.join(syncRoot, relativePath);
-              const devicePath = path.posix.join(rootPath, relativePath);
-
-              // Double-check file exists before attempting upload (in case it was deleted during the process)
-              try {
-                await fs.access(localPath);
-              } catch (accessError) {
-                log.error(`syncBaseline: ✗ File no longer exists during individual upload: ${localPath}`);
-                failed++;
-                continue;
+            // Only upload what changed: one hash query for many files, instead of
+            // mpremote checking each file in its own round trip
+            progress.report({ message: `Comparing ${items.length} files with the board...` });
+            let toUpload = items;
+            let force = false;
+            const localShas = new Map<string, string>();
+            try {
+              const boardSha = await mp.boardHashes(items.map(i => i.device));
+              const changedItems: typeof items = [];
+              for (const i of items) {
+                const sha = createHash("sha256").update(await fs.readFile(i.local)).digest("hex");
+                localShas.set(i.device, sha);
+                if (needsUpload(sha, boardSha.get(i.device))) changedItems.push(i);
               }
-
-              try {
-                log.debug(`syncBaseline: Individual upload ${uploaded + 1}/${actualTotal}: ${localPath} -> ${devicePath}`);
-
-                progress.report({
-                  increment: (80 / actualTotal),
-                  message: `Uploading ${relativePath} (${uploaded + 1}/${actualTotal})`
-                });
-
-                // Use cpToDevice which includes directory creation logic
-                log.debug(`syncBaseline: Executing cpToDevice: ${localPath} -> ${devicePath}`);
-
-                // Already inside withAutoSuspend: a nested call would wait for this operation
-                await mp.cpToDevice(localPath, devicePath);
-
-                tree.addNode(devicePath, false); // Add file to tree
-
-                uploaded++;
-                log.debug(`syncBaseline: ✓ Individual upload ${uploaded}/${actualTotal} successful: ${relativePath}`);
-
-              } catch (individualError: any) {
-                failed++;
-                log.error(`syncBaseline: ✗ Individual upload failed for ${relativePath}:`, individualError.message);
-
-                // Continue with next file instead of failing completely
-                // This allows partial success even if some files fail
-              }
+              toUpload = changedItems;
+              force = true;
+            } catch (e: any) {
+              log.warn("Upload all: could not compare hashes, letting mpremote check each file:", e?.message ?? e);
             }
 
-            log.debug(`syncBaseline: Individual uploads completed. ${uploaded} successful, ${failed} failed.`);
-
-            if (failed > 0) {
-              log.warn(`syncBaseline: ${failed} files failed to upload individually`);
+            // Many files per mpremote process
+            let last = 5;
+            const result = await mp.cpManyToDevice(toUpload, (done, total, current) => {
+              const pct = 5 + (total > 0 ? (done / total) * 90 : 90);
+              progress.report({ increment: pct - last, message: current ? `Uploading ${current} (${done + 1}/${total})` : `Uploaded ${done}/${total}` });
+              last = pct;
+            }, force);
+            for (const i of items) tree.addNode(i.device, false);
+            const failedSet = new Set(result.failed.map(f => f.file));
+            for (const [device, sha] of localShas) if (!failedSet.has(device)) rememberBoardSha(device, sha);
+            const sameCount = items.length - toUpload.length + result.upToDate;
+            summary = `${toUpload.length - result.upToDate - result.failed.length} uploaded, ${sameCount} already up to date`;
+            log.info(`Upload all: ${summary}, ${result.failed.length} failed`);
+            if (result.failed.length > 0) {
+              for (const f of result.failed) log.error(`Upload all: ${f.file}: ${f.error}`);
+              throw new Error(`${result.failed.length} file(s) failed (${result.failed.slice(0, 3).map(f => f.file).join(", ")}). See "MPY Workbench: Show Log".`);
             }
-
-            progress.report({ increment: 100, message: "All files uploaded successfully" });
+            progress.report({ increment: 100 - last, message: summary });
           });
         });
 
@@ -1054,7 +911,7 @@ export function activate(context: vscode.ExtensionContext) {
         await saveManifest(manifestPath, man);
         log.debug(`syncBaseline: ✓ Manifest saved locally: ${manifestPath}`);
 
-        vscode.window.showInformationMessage("Board: Sync all files (Local → Board) completed");
+        vscode.window.showInformationMessage(`Board: Sync all files (Local → Board) completed${summary ? ` (${summary})` : ""}`);
         // Clear any diff/local-only markers after successful sync-all
         decorations.clear();
         tree.refreshTree();
@@ -1093,21 +950,51 @@ export function activate(context: vscode.ExtensionContext) {
       if (skippedLinks.length > 0) {
         log.info(`Download all: skipped ${skippedLinks.length} file(s) that are symlinks locally:`, skippedLinks);
       }
+      let summary = "";
+      let failure: string | undefined;
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Board: Sync all files (Board → Local)", cancellable: false }, async (progress) => {
-        let done = 0;
-        const total = toDownload.length;
+        const items = toDownload.map(stat => {
+          const rel = toLocalRelative(stat.path, rootPath);
+          return { rel, device: stat.path, local: path.join(syncRoot, ...rel.split("/")) };
+        });
+        // Only copy what changed: hashing on the board is fast, the serial link is not
+        progress.report({ message: `Comparing ${items.length} files with the board...` });
+        const localSha = new Map<string, string>();
+        for (const it of items) {
+          try {
+            localSha.set(it.device, createHash("sha256").update(await fs.readFile(it.local)).digest("hex"));
+          } catch { /* no local copy */ }
+        }
+        let boardSha = new Map<string, string | null | undefined>();
+        const withLocal = items.filter(it => localSha.has(it.device)).map(it => it.device);
         await withAutoSuspend(async () => {
-          for (const stat of toDownload) {
-            const rel = toLocalRelative(stat.path, rootPath);
-            const abs = path.join(syncRoot, ...rel.split("/"));
-            progress.report({ message: `Downloading ${rel} (${++done}/${total})` });
-            await fs.mkdir(path.dirname(abs), { recursive: true });
-            await mp.cpFromDevice(stat.path, abs);
-            tree.addNode(stat.path, false); // Add downloaded file to tree
+          if (withLocal.length > 0) {
+            try {
+              boardSha = await mp.boardHashes(withLocal);
+            } catch (e: any) {
+              log.warn("Download all: could not compare hashes, downloading every file:", e?.message ?? e);
+            }
+          }
+          const changed = items.filter(it => needsDownload(localSha.get(it.device), boardSha.get(it.device)));
+          const same = items.length - changed.length;
+          for (const it of changed) await fs.mkdir(path.dirname(it.local), { recursive: true });
+          const result = await mp.cpManyFromDevice(changed, (done, total) => {
+            progress.report({ message: `Downloading ${Math.min(done + 1, total)}/${total}` });
+          });
+          for (const it of items) tree.addNode(it.device, false);
+          summary = `${changed.length - result.failed.length} downloaded, ${same} already up to date`;
+          log.info(`Download all: ${summary}, ${result.failed.length} failed`);
+          if (result.failed.length > 0) {
+            for (const f of result.failed) log.error(`Download all: ${f.file}: ${f.error}`);
+            failure = `${result.failed.length} file(s) failed (${result.failed.slice(0, 3).map(f => path.basename(f.file)).join(", ")}). See "MPY Workbench: Show Log".`;
           }
         });
       });
-      vscode.window.showInformationMessage("Board: Sync all files (Board → Local) completed");
+      if (failure) {
+        vscode.window.showErrorMessage(`Download all: ${failure}`);
+      } else {
+        vscode.window.showInformationMessage(`Board: Sync all files (Board → Local) completed (${summary})`);
+      }
       // Clear any diff/local-only markers after successful sync-all
       decorations.clear();
       tree.refreshTree();
@@ -1183,21 +1070,42 @@ export function activate(context: vscode.ExtensionContext) {
       // Save here and upload in this command (with auto-sync on) instead of letting
       // the save handler upload in parallel with the board check below.
       const doc = vscode.window.activeTextEditor?.document;
+      let uploadFirst = false;
       if (doc?.isDirty) {
         const key = doc.uri.toString();
         savedByRun.add(key);
         const saved = await doc.save();
         // Normally the save handler already took the mark; never leave it behind
         setTimeout(() => savedByRun.delete(key), 2000);
-        if (saved) await autoUploadSaved(doc, true);
+        // With auto-sync on, upload it in the same mpremote call that runs it (one
+        // process instead of two) when the file is already on the board, so its folder
+        // exists; the first time, upload it on its own (that creates missing folders).
+        if (saved) {
+          const dest = await autoSyncTarget(doc);
+          // Large files are uploaded compressed by autoUploadSaved, faster than fs cp
+          const small = Buffer.byteLength(doc.getText()) < MIN_COMPRESS_BYTES;
+          if (dest && small && knowsBoardFile(dest)) uploadFirst = true;
+          else if (dest) await autoUploadSaved(doc, true);
+        }
       }
       // Make sure the board runs the latest saved code
       await flushPendingUploads(false);
       await runActiveFile({
+        uploadFirst,
         onUploaded: (devicePath) => {
           pending.remove(devicePath);
           tree.addNode(devicePath, false);
           tree.refreshTree();
+        },
+        onSentWithRun: (devicePath) => {
+          // The copy runs in the terminal, in front of the user: if it fails, mpremote
+          // stops there and prints why, and the next Run file checks the board again
+          const ws = vscode.workspace.workspaceFolders?.[0];
+          const local = vscode.window.activeTextEditor?.document.uri.fsPath;
+          const rel = (ws && local && syncRelative(getSyncRoot(ws), local)) || devicePath;
+          syncIndicator.begin();
+          syncIndicator.end(`${rel} (with Run file)`);
+          pending.remove(devicePath);
         }
       });
     }),
@@ -1320,6 +1228,7 @@ export function activate(context: vscode.ExtensionContext) {
           
           // Delete everything under rootPath
           const result = await withAutoSuspend(() => mp.deleteAllInPath(rootPath));
+          forgetBoardSha();
           
           progress.report({ increment: 80, message: "Verifying deletion..." });
           
@@ -1397,10 +1306,17 @@ export function activate(context: vscode.ExtensionContext) {
       }
       const doc = await vscode.workspace.openTextDocument(abs);
       await vscode.window.showTextDocument(doc, { preview: false });
-      // Upload to the board on first save (unless ignored)
+      // Upload to the board on first save (unless ignored), even with auto-sync off:
+      // the file was created in Board Files. With auto-sync on, the save handler
+      // uploads it, so this one does not upload it a second time.
+      const stopWatching = () => { saveDisposable.dispose(); closeDisposable.dispose(); };
+      const closeDisposable = vscode.workspace.onDidCloseTextDocument((closed) => {
+        if (closed.uri.fsPath === abs) stopWatching();
+      });
       const saveDisposable = vscode.workspace.onDidSaveTextDocument(async (savedDoc) => {
         if (savedDoc.uri.fsPath !== abs) return;
-        saveDisposable.dispose();
+        stopWatching();
+        if (await autoSyncTarget(savedDoc)) return;
         const devicePath = toDevicePath(rel, rootPath);
         try {
           const matcher = await createIgnoreMatcher(ws.uri.fsPath);
@@ -1415,7 +1331,7 @@ export function activate(context: vscode.ExtensionContext) {
           vscode.window.showWarningMessage(`File saved locally but upload to board failed: ${err?.message ?? String(err)}`);
         }
       });
-      context.subscriptions.push(saveDisposable);
+      context.subscriptions.push(saveDisposable, closeDisposable);
     }),
     vscode.commands.registerCommand("mpyWorkbench.openFileFromLocal", async (node?: Esp32Node) => {
       node = selectedBoardNode(node);
@@ -1577,6 +1493,7 @@ export function activate(context: vscode.ExtensionContext) {
         localFilesTree.refreshTree();
       }
       tree.removeNode(oldPath);
+      forgetBoardSha(oldPath);
       tree.addNode(newPath, node.kind === "dir");
       vscode.window.showInformationMessage(`Renamed: ${oldPath} → ${newPath}`);
     })
@@ -1587,55 +1504,152 @@ export function activate(context: vscode.ExtensionContext) {
    * `quiet` (used by Run file) skips the "Board busy" prompt: Run file checks the
    * board copy itself right after and offers to upload it.
    */
-  async function autoUploadSaved(doc: vscode.TextDocument, quiet = false): Promise<void> {
+  /**
+   * Board path an auto-sync save of `doc` goes to, or undefined when auto-sync does
+   * not apply (project not initialized, auto-sync off, outside localRoot, ignored).
+   */
+  async function autoSyncTarget(doc: vscode.TextDocument, notice = false): Promise<string | undefined> {
     const ws = vscode.workspace.getWorkspaceFolder(doc.uri);
-    if (!ws) return;
+    if (!ws) return undefined;
     // Only create .mpy-workbench directory if workspace is initialized
     const initialized = await isLocalSyncInitialized();
-    if (!initialized) return;
+    if (!initialized) return undefined;
     // ensure project config folder exists
-await ensureMpyWorkbenchDir(ws.uri.fsPath);
+    await ensureMpyWorkbenchDir(ws.uri.fsPath);
     const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath);
     if (!enabled) {
       const now = Date.now();
-      if (now - lastLocalOnlyNotice > 5000) {
+      if (notice && now - lastLocalOnlyNotice > 5000) {
         vscode.window.setStatusBarMessage("Board: Auto sync disabled — saved locally only (workspace)", 3000);
         lastLocalOnlyNotice = now;
       }
-      return; // save locally only
+      return undefined; // save locally only
     }
     const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
     const rel = syncRelative(getSyncRoot(ws), doc.uri.fsPath);
-    if (!rel) return; // outside mpyWorkbench.localRoot: nothing to upload
+    if (!rel) return undefined; // outside mpyWorkbench.localRoot: nothing to upload
     try {
       const matcher = await createIgnoreMatcher(ws.uri.fsPath);
-      if (matcher(rel, false)) {
-        // Skip auto-upload for ignored files
-        return;
-      }
+      if (matcher(rel, false)) return undefined; // Skip auto-upload for ignored files
     } catch {}
-    const deviceDest = toDevicePath(rel, rootPath);
-    syncIndicator.begin();
-    let uploaded = false;
+    return toDevicePath(rel, rootPath);
+  }
+
+  /** False when the selected port is a device file that is not there (board unplugged). */
+  async function selectedPortExists(): Promise<boolean | undefined> {
+    const port = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto";
+    if (!port.startsWith("/dev/")) return undefined; // auto, or a Windows COM port
+    try { await fs.access(port); return true; } catch { return false; }
+  }
+
+  /** Keeps a save that could not be uploaded, and says why (unless `quiet`). */
+  async function reportAutoUploadFailure(failed: PendingUpload[], error: unknown, quiet: boolean): Promise<void> {
+    for (const item of failed) pending.add(item);
+    if (quiet || failed.length === 0) return;
+    const what = failed.length === 1 ? failed[0].rel : `${failed.length} files`;
+    const message = uploadFailureMessage(what, error, { plural: failed.length > 1, portExists: await selectedPortExists() });
+    const choice = await vscode.window.showWarningMessage(message, "Upload now");
+    if (choice === "Upload now") await flushPendingUploads(true);
+  }
+
+  /**
+   * Saves that arrive together (Save All) are uploaded together: many small files in
+   * few mpremote processes instead of one process each. A single save waits only
+   * SAVE_BATCH_MS for others before it uploads.
+   */
+  const SAVE_BATCH_MS = 40;
+  type QueuedSave = { doc: vscode.TextDocument; quiet: boolean; done: () => void };
+  let saveQueue: QueuedSave[] = [];
+  let saveTimer: NodeJS.Timeout | undefined;
+
+  /** Uploads a saved document when auto-sync applies. Resolves once its upload finished or failed. */
+  function autoUploadSaved(doc: vscode.TextDocument, quiet = false): Promise<void> {
+    return new Promise<void>(done => {
+      saveQueue.push({ doc, quiet, done });
+      if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = undefined; void drainSaveQueue(); }, SAVE_BATCH_MS);
+    });
+  }
+
+  async function drainSaveQueue(): Promise<void> {
+    const queued = saveQueue;
+    saveQueue = [];
     try {
-      await withAutoSuspend(() => mp.cpToDevice(doc.uri.fsPath, deviceDest));
-      uploaded = true;
-      syncIndicator.end(rel);
-      tree.addNode(deviceDest, false);
-      pending.remove(deviceDest);
+      // The same file saved twice is uploaded once
+      const byUri = new Map<string, vscode.TextDocument>();
+      for (const q of queued) byUri.set(q.doc.uri.toString(), q.doc);
+      const quiet = queued.every(q => q.quiet);
+      const items: PendingUpload[] = [];
+      for (const doc of byUri.values()) {
+        const ws = vscode.workspace.getWorkspaceFolder(doc.uri);
+        if (!ws) continue;
+        const devicePath = await autoSyncTarget(doc, true);
+        if (!devicePath) continue;
+        items.push({ localPath: doc.uri.fsPath, devicePath, rel: syncRelative(getSyncRoot(ws), doc.uri.fsPath) ?? devicePath });
+      }
+      if (items.length === 1) await uploadSavedOne(items[0], quiet);
+      else if (items.length > 1) await uploadSavedMany(items, quiet);
+    } catch (e) {
+      log.error("Auto-upload failed:", e);
+    } finally {
+      for (const q of queued) q.done();
     }
-    catch (e) {
-      if (!uploaded) syncIndicator.end(rel, shortError(e));
-      log.error(`Auto-upload failed for ${rel}:`, e);
+  }
+
+  async function uploadSavedOne(item: PendingUpload, quiet: boolean): Promise<void> {
+    syncIndicator.begin();
+    try {
+      const sha = createHash("sha256").update(await fs.readFile(item.localPath)).digest("hex");
+      await withAutoSuspend(() => mp.cpToDevice(item.localPath, item.devicePath));
+      rememberBoardSha(item.devicePath, sha);
+      syncIndicator.end(item.rel);
+      tree.addNode(item.devicePath, false);
+      pending.remove(item.devicePath);
+    } catch (e) {
+      syncIndicator.end(item.rel, shortError(e));
+      log.error(`Auto-upload failed for ${item.rel}:`, e);
       // Keep the change so it reaches the board later instead of being lost
-      pending.add({ localPath: doc.uri.fsPath, devicePath: deviceDest, rel });
-      if (quiet) return;
-      const choice = await vscode.window.showWarningMessage(
-        `Board busy: ${rel} was saved locally and will be uploaded before the next Run file or after Stop.`,
-        "Upload now"
-      );
-      if (choice === "Upload now") await flushPendingUploads(true);
+      await reportAutoUploadFailure([item], e, quiet);
     }
+  }
+
+  async function uploadSavedMany(items: PendingUpload[], quiet: boolean): Promise<void> {
+    for (const _ of items) syncIndicator.begin();
+    const shas = new Map<string, string>();
+    let result: mp.BatchCopyResult;
+    try {
+      for (const i of items) shas.set(i.devicePath, createHash("sha256").update(await fs.readFile(i.localPath)).digest("hex"));
+      result = await withAutoSuspend(async () => {
+        // Files not seen on the board in this session may be in new folders: create
+        // them first in one call (a batch with a missing folder fails and is then
+        // retried file by file, which took 8.7 s instead of 2.6 s for 6 files)
+        const unknown = items.filter(i => !knowsBoardFile(i.devicePath)).map(i => i.devicePath);
+        if (unknown.length > 0) await mp.makeFoldersFor(unknown);
+        // Large files still go one by one (delta or compressed)
+        return mp.cpManyToDevice(items.map(i => ({ local: i.localPath, device: i.devicePath })), undefined, true);
+      });
+    } catch (e) {
+      for (const i of items) syncIndicator.end(i.rel, shortError(e));
+      log.error(`Auto-upload of ${items.length} files failed:`, e);
+      await reportAutoUploadFailure(items, e, quiet);
+      return;
+    }
+    const failedErr = new Map(result.failed.map(f => [f.file, f.error]));
+    const failed: PendingUpload[] = [];
+    for (const i of items) {
+      const err = failedErr.get(i.devicePath);
+      if (err !== undefined) {
+        syncIndicator.end(i.rel, shortError(err));
+        log.error(`Auto-upload failed for ${i.rel}: ${err}`);
+        failed.push(i);
+        continue;
+      }
+      rememberBoardSha(i.devicePath, shas.get(i.devicePath)!);
+      syncIndicator.end(i.rel);
+      tree.addNode(i.devicePath, false);
+      pending.remove(i.devicePath);
+    }
+    log.info(`Auto-sync: uploaded ${items.length - failed.length} of ${items.length} saved files together`);
+    if (failed.length > 0) await reportAutoUploadFailure(failed, new Error(result.failed[0].error), quiet);
   }
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument(async (doc) => {

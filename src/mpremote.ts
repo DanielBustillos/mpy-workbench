@@ -4,7 +4,11 @@ import * as path from "node:path";
 import * as fs from "node:fs";
 import { getPythonPath, reportMissingMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
-import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, parseBoardFileProbe } from "./boardRun";
+import { MIN_DELTA_BYTES, checkDeltaResult, planDeltaUpload } from "./deltaUpload";
+import { BaseStore } from "./baseStore";
+import { MIN_COMPRESS_BYTES, MIN_BASE64_BYTES, sendsFasterAsBase64, checkCompressedUpload, isMissingDeflate, planCompressedUpload } from "./compressedUpload";
+import { CopyPair, MAX_PATHS_PER_HASH_QUERY, buildCopyBatches, buildHashListCode, buildMakeFoldersCode, chunk, countUpToDate, foldersToCreate, parseHashList } from "./batchTransfer";
+import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, buildRenameCode, buildStatCode, parseBoardFileProbe, parseRenameResult, parseStatResult } from "./boardRun";
 
 function normalizeConnect(c: string): string {
   if (c.startsWith("serial://")) return c.replace(/^serial:\/\//, "");
@@ -416,7 +420,7 @@ export async function debugFilesystemStatus(): Promise<void> {
 
     // Check root filesystem stat
     log.debug(`debugFilesystemStatus: Checking root filesystem stat...`);
-    const { stdout: statOutput } = await runMpremote(["connect", connect, "fs", "stat", "/"], { retryOnFailure: false });
+    const { stdout: statOutput } = await runMpremote(["connect", connect, "exec", "import os; print(os.statvfs('/'))"], { retryOnFailure: false });
     log.debug(`debugFilesystemStatus: Root filesystem stat:\n${statOutput}`);
 
     // Try to check mount information
@@ -932,6 +936,111 @@ export async function cpFromDevice(devicePath: string, localPath: string): Promi
   }
 }
 
+/**
+ * Exact bytes last put on the board, for large files only (board path → content): the
+ * base for sending only what changed on the next save. Also kept on disk (see
+ * setBoardContentStore), so it survives restarting VS Code.
+ */
+const boardContent = new BaseStore();
+
+/** Folder where the uploaded copies are kept between sessions (undefined: memory only). */
+export function setBoardContentStore(dir: string | undefined): void {
+  boardContent.setDir(dir);
+}
+
+async function rememberBoardContent(devicePath: string, localPath: string): Promise<void> {
+  try {
+    const data = await fs.promises.readFile(localPath);
+    if (data.length >= MIN_DELTA_BYTES) await boardContent.set(devicePath, data);
+    else await boardContent.delete(devicePath);
+  } catch {
+    await boardContent.delete(devicePath);
+  }
+}
+
+/** Forget one board path (and anything under it), or everything when called without a path. */
+export function forgetBoardContent(devicePath?: string): void {
+  void boardContent.delete(devicePath);
+}
+
+/**
+ * Sends only the part of `localPath` that changed since this session last uploaded it.
+ * Returns false (and the caller sends the whole file) when there is no remembered
+ * version, the change is too large, the board copy is not the remembered version, or
+ * anything fails; the board file is only replaced once the new copy is complete.
+ */
+async function tryDeltaUpload(connect: string, localPath: string, devicePath: string): Promise<boolean> {
+  const base = await boardContent.get(devicePath);
+  if (!base) return false;
+  let data: Buffer;
+  try { data = await fs.promises.readFile(localPath); } catch { return false; }
+  const plan = planDeltaUpload(base, data, devicePath, { deflate: !noDeflatePorts.has(connect) });
+  if (!plan) return false;
+  const started = Date.now();
+  try {
+    const { stdout } = await runMpremote(["connect", connect, "exec", plan.code], { retryOnFailure: true });
+    if (checkDeltaResult(stdout, plan) === "base") {
+      await boardContent.delete(devicePath);
+      log.info(`${devicePath} on the board is not the version uploaded last: sending the whole file`);
+      return false;
+    }
+    await boardContent.set(devicePath, data);
+    log.info(`Updated ${devicePath} on the board: sent ${plan.insertBytes} of ${data.length} bytes in ${plan.hunks.length} part(s) in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    return true;
+  } catch (error: any) {
+    await boardContent.delete(devicePath);
+    log.warn(`Sending only the change of ${devicePath} failed, sending the whole file:`, String(error?.message ?? error));
+    return false;
+  }
+}
+
+/** Ports whose firmware has no `deflate` module: uploads there are never compressed. */
+const noDeflatePorts = new Set<string>();
+
+/**
+ * Uploads `localPath` compressed (zlib, unpacked on the board with `deflate`) when
+ * that helps: large files that compress well. Returns false when it did not apply or
+ * failed, so the caller copies the file with `fs cp` as before.
+ */
+async function tryCompressedUpload(connect: string, localPath: string, devicePath: string): Promise<boolean> {
+  if (devicePath === "/") return false;
+  let plan;
+  let data: Buffer;
+  try {
+    const st = await fs.promises.stat(localPath);
+    if (!st.isFile() || st.size < 1024) return false;
+    data = await fs.promises.readFile(localPath);
+    // Boards without deflate still take binary files as base64
+    plan = planCompressedUpload(data, devicePath, { deflate: !noDeflatePorts.has(connect) });
+  } catch {
+    return false;
+  }
+  if (!plan) return false;
+  const started = Date.now();
+  try {
+    let stdout = "";
+    for (const args of plan.processes) {
+      ({ stdout } = await runMpremote(["connect", connect, ...args], { retryOnFailure: true }));
+    }
+    checkCompressedUpload(stdout, plan);
+    if (data.length >= MIN_DELTA_BYTES) await boardContent.set(devicePath, data);
+    else await boardContent.delete(devicePath);
+    log.info(plan.mode === "deflate"
+      ? `Uploaded ${devicePath} compressed: ${plan.originalBytes} → ${plan.compressedBytes} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s`
+      : `Uploaded ${devicePath} as base64 (${plan.originalBytes} bytes) in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    return true;
+  } catch (error: any) {
+    const msg = String(error?.message ?? error);
+    if (plan.mode === "deflate" && isMissingDeflate(msg)) {
+      noDeflatePorts.add(connect);
+      log.info(`The board on ${connect} has no deflate module: uploads will not be compressed`);
+    } else {
+      log.warn(`Compressed upload of ${devicePath} failed, copying it with fs cp:`, msg);
+    }
+    return false;
+  }
+}
+
 export async function cpToDevice(localPath: string, devicePath: string): Promise<void> {
   const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
   if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
@@ -939,30 +1048,25 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
   // Get connection info for optimization
   const connection = connectionManager.getConnection(connect);
 
+  const deviceArg = devicePath && devicePath !== "/" ? devicePath : "/";
+  // Large files: send only what changed since the last upload, else send them
+  // compressed (both much faster over the serial link), else fs cp below
+  if (await tryDeltaUpload(connect, localPath, deviceArg) || await tryCompressedUpload(connect, localPath, deviceArg)) {
+    clearFileTreeCache();
+    return;
+  }
+  // For cp TO device FROM local, device path needs : prefix.
+  // -f: the file was just saved, so skip mpremote's own "up to date" check (a
+  // hash of the board copy in an extra round trip) and copy it.
+  const devicePathWithPrefix = deviceArg === "/" ? ":" : `:${deviceArg}`;
+  const commandArgs = ["connect", connect, "fs", "cp", "-f", localPath, devicePathWithPrefix];
+
   try {
-    // Ensure parent directories exist on device before copying
-    const deviceArg = devicePath && devicePath !== "/" ? devicePath : "/";
-    const parentDir = deviceArg.substring(0, deviceArg.lastIndexOf('/'));
-    
-    if (parentDir && parentDir !== "" && parentDir !== "/") {
-      log.debug(`cpToDevice: Creating parent directories: ${parentDir}`);
-      try {
-        // `mpremote fs mkdir` has no -p: create every missing level in one call
-        await runMpremote(["connect", connect, "exec", buildMakeDirsCode(parentDir)], { retryOnFailure: true });
-      } catch (mkdirError: any) {
-        // The copy below reports the real problem if the folder is still missing
-        log.warn(`cpToDevice: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
-      }
-    }
-
-    // For cp TO device FROM local, device path needs : prefix
-    const devicePathWithPrefix = deviceArg === "/" ? ":" : `:${deviceArg}`;
-    const commandArgs = ["connect", connect, "fs", "cp", localPath, devicePathWithPrefix];
-    const command = `mpremote ${commandArgs.map(arg => `"${arg}"`).join(' ')}`;
-
-    log.debug(`cpToDevice: Executing command: ${command}`);
-    log.debug(`cpToDevice: Device path: ${devicePath} -> ${deviceArg} -> ${devicePathWithPrefix}`);
+    // Copy first; the parent folder is created only if the copy says it is missing
+    // (creating it before every upload cost one more mpremote process each time).
+    log.debug(`cpToDevice: ${localPath} -> ${devicePathWithPrefix}`);
     await runMpremote(commandArgs, { retryOnFailure: true });
+    await rememberBoardContent(deviceArg, localPath);
 
     // Invalidate cache since filesystem changed
     clearFileTreeCache();
@@ -975,33 +1079,16 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
     // Check error type
     const errorStr = String(error?.message || error).toLowerCase();
 
-    // Check if it's a "No such file or directory" error (missing parent directory)
-    if (errorStr.includes("no such file or directory") || errorStr.includes("file not found")) {
-      log.debug(`cpToDevice: Directory missing error detected. Attempting to create parent directories...`);
-      
-      const deviceArg = devicePath && devicePath !== "/" ? devicePath : "/";
-      const pathParts = deviceArg.split('/').filter(part => part.length > 0);
-      
-      // Create each directory level step by step
-      for (let i = 1; i < pathParts.length; i++) {
-        const partialPath = '/' + pathParts.slice(0, i).join('/');
-        try {
-          log.debug(`cpToDevice: Creating directory level: ${partialPath}`);
-          await runMpremote(["connect", connect, "fs", "mkdir", partialPath], { retryOnFailure: false });
-        } catch (mkdirErr: any) {
-          const mkdirErrStr = String(mkdirErr?.message || mkdirErr).toLowerCase();
-          if (!mkdirErrStr.includes("file exists") && !mkdirErrStr.includes("directory exists")) {
-            log.warn(`cpToDevice: Could not create ${partialPath}:`, mkdirErr);
-          }
-        }
-      }
-      
-      // Retry the original copy operation
+    // Missing parent folder: create every missing level in one call and retry once
+    const parentDir = deviceArg.substring(0, deviceArg.lastIndexOf('/'));
+    if ((errorStr.includes("no such file or directory") || errorStr.includes("file not found")) && parentDir && parentDir !== "/") {
+      log.debug(`cpToDevice: Parent folder ${parentDir} missing, creating it and retrying`);
       try {
-        log.debug(`cpToDevice: Retrying copy after creating directories...`);
-        const devicePathWithPrefix = deviceArg === "/" ? ":" : `:${deviceArg}`;
-        await runMpremote(["connect", connect, "fs", "cp", localPath, devicePathWithPrefix], { retryOnFailure: false });
-        log.debug(`cpToDevice: ✓ Copy succeeded after creating directories!`);
+        // `mpremote fs mkdir` has no -p
+        await runMpremote(["connect", connect, "exec", buildMakeDirsCode(parentDir)], { retryOnFailure: true });
+        await runMpremote(commandArgs, { retryOnFailure: false });
+        await rememberBoardContent(deviceArg, localPath);
+        log.debug(`cpToDevice: ✓ Copy succeeded after creating ${parentDir}`);
         clearFileTreeCache();
         return; // Success!
       } catch (retryError: any) {
@@ -1016,7 +1103,7 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
 
       // Try to get filesystem information
       try {
-        const { stdout: statOutput } = await runMpremote(["connect", connect, "fs", "stat", "/"], { retryOnFailure: false });
+        const { stdout: statOutput } = await runMpremote(["connect", connect, "exec", "import os; print(os.statvfs('/'))"], { retryOnFailure: false });
         log.debug(`cpToDevice: Root filesystem stat:`, statOutput);
       } catch (statError) {
         log.error(`cpToDevice: Could not get filesystem stat:`, statError);
@@ -1160,7 +1247,7 @@ export async function uploadReplacing(localPath: string, devicePath: string): Pr
 export async function deleteFile(p: string): Promise<void> {
   const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
   if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
-  const pythonCode = `import os; os.remove('${p}')`;
+  const pythonCode = `import os; os.remove(${JSON.stringify(p)})`;
   await runMpremote(["connect", connect, "exec", pythonCode]);
 }
 
@@ -1237,6 +1324,7 @@ export async function deleteAny(p: string): Promise<void> {
     }
 
     args.push(pathArg);
+    forgetBoardContent(p);
     await runMpremote(args, { retryOnFailure: true });
 
     // Invalidate cache since filesystem changed
@@ -1334,43 +1422,17 @@ export async function fileExistsSha256(p: string): Promise<boolean> {
   }
 }
 
-export async function getFileInfo(p: string): Promise<{mode: number, size: number, isDir: boolean, isReadonly: boolean} | null> {
+/** Mode, size and type of a board path; null when it does not exist. Throws when the board cannot be reached. */
+export async function getFileInfo(p: string): Promise<{mode: number, size: number, isDir: boolean} | null> {
   const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
   if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
-
-  try {
-    const pathArg = p && p !== "/" ? p : "/";
-    const { stdout } = await runMpremote(["connect", connect, "fs", "stat", pathArg]);
-
-    // Parse mpremote fs stat output
-    // Format: "path mode size mtime" (space-separated)
-    const parts = stdout.trim().split(/\s+/);
-    if (parts.length >= 4) {
-      const mode = parseInt(parts[1]);
-      const size = parseInt(parts[2]);
-
-      return {
-        mode: mode,
-        size: size,
-        isDir: (mode & 0x4000) !== 0,  // Check directory bit
-        isReadonly: (mode & 0x0080) === 0  // Check readonly bit
-      };
-    }
-    return null;
-  } catch (error: any) {
-    const errorStr = String(error?.message || error).toLowerCase();
-    // Return null for file not found errors
-    if (errorStr.includes("no such file") ||
-        errorStr.includes("file not found") ||
-        errorStr.includes("does not exist")) {
-      return null;
-    }
-    // Re-throw connection errors
-    throw error;
-  }
+  const pathArg = p && p !== "/" ? p : "/";
+  const { stdout } = await runMpremote(["connect", connect, "exec", buildStatCode(pathArg)]);
+  return parseStatResult(stdout);
 }
 
 export async function deleteAllInPath(rootPath: string): Promise<{deleted: string[], errors: string[], deleted_count?: number, error_count?: number}> {
+  forgetBoardContent();
   const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
   if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
 
@@ -1707,15 +1769,144 @@ export async function mvOnDevice(src: string, dst: string): Promise<void> {
   if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
 
   try {
-    const srcArg = src && src !== "/" ? `"${src}"` : "/";
-    const dstArg = dst && dst !== "/" ? `"${dst}"` : "/";
-    await runMpremote(["connect", connect, "fs", "mv", srcArg, dstArg]);
-    
-    // Invalidate cache since filesystem changed
-    clearFileTreeCache();
+    // Not `mpremote fs mv`: mpremote has no mv, and it exits 0 without renaming anything.
+    const { stdout } = await runMpremote(["connect", connect, "exec", buildRenameCode(src, dst)]);
+    parseRenameResult(stdout, src, dst);
+    forgetBoardContent(src);
   } catch (error: any) {
     throw new Error(`Move/rename failed: ${error?.message || error}`);
+  } finally {
+    // Invalidate cache: the filesystem may have changed
+    clearFileTreeCache();
   }
+}
+
+function selectedConnect(): string {
+  const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
+  if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
+  return connect;
+}
+
+/** Creates every folder needed for `devicePaths` (and their parents) in one mpremote call. Returns the folders. */
+export async function makeFoldersFor(devicePaths: string[]): Promise<string[]> {
+  const dirs = foldersToCreate(devicePaths);
+  if (dirs.length === 0) return dirs;
+  const connect = selectedConnect();
+  await runMpremote(["connect", connect, "exec", buildMakeFoldersCode(dirs)], { retryOnFailure: true });
+  clearFileTreeCache();
+  return dirs;
+}
+
+/**
+ * SHA-256 of board files, a few dozen per mpremote call: path → hex hash, null if
+ * missing, undefined if the board cannot hash (or did not answer for that path).
+ */
+export async function boardHashes(devicePaths: string[]): Promise<Map<string, string | null | undefined>> {
+  const result = new Map<string, string | null | undefined>();
+  if (devicePaths.length === 0) return result;
+  const connect = selectedConnect();
+  for (const group of chunk(devicePaths, MAX_PATHS_PER_HASH_QUERY)) {
+    const { stdout } = await runMpremote(["connect", connect, "exec", buildHashListCode(group)], { retryOnFailure: true });
+    for (const [k, v] of parseHashList(stdout)) result.set(k, v);
+  }
+  return result;
+}
+
+export interface BatchCopyResult {
+  /** Files copied (or already the same on the board). */
+  copied: number;
+  /** Uploads mpremote skipped because the board copy was already the same. */
+  upToDate: number;
+  failed: { file: string; error: string }[];
+}
+
+/**
+ * Copies many files in few mpremote processes (`fs cp … + fs cp …`), instead of one
+ * process per file. If a batch fails, its files are copied one by one, so a single
+ * bad file does not stop the rest and the error names it.
+ * `direction` "up": pairs are local → board path; "down": board path → local.
+ */
+async function copyMany(
+  direction: "up" | "down",
+  files: { local: string; device: string }[],
+  onProgress?: (done: number, total: number, current: string) => void,
+  force = false
+): Promise<BatchCopyResult> {
+  const connect = selectedConnect();
+  const toPair = (f: { local: string; device: string }): CopyPair => direction === "up"
+    ? { src: f.local, dst: `:${f.device}` }
+    // Same form as cpFromDevice: board paths without the leading slash
+    : { src: `:${f.device.replace(/^\//, "")}`, dst: f.local };
+  const result: BatchCopyResult = { copied: 0, upToDate: 0, failed: [] };
+  let done = 0;
+  // Uploads: large files and binaries go one by one through cpToDevice, which sends
+  // them compressed or as base64 (fs cp sends most binary bytes as 4 characters)
+  if (direction === "up") {
+    const small: typeof files = [];
+    const large: typeof files = [];
+    for (const f of files) {
+      let size = 0;
+      let binary = false;
+      try {
+        size = (await fs.promises.stat(f.local)).size;
+        if (size >= MIN_BASE64_BYTES && size < MIN_COMPRESS_BYTES) binary = sendsFasterAsBase64(await fs.promises.readFile(f.local));
+      } catch { /* reported by the copy */ }
+      (size < MIN_COMPRESS_BYTES && !binary ? small : large).push(f);
+    }
+    for (const f of large) {
+      onProgress?.(done, files.length, f.device);
+      try {
+        await cpToDevice(f.local, f.device);
+        result.copied++;
+      } catch (e: any) {
+        result.failed.push({ file: f.device, error: String(e?.message ?? e) });
+      }
+      done++;
+    }
+    files = small.length === files.length ? files : small;
+  }
+  const total = done + files.length;
+  const byPair = new Map<CopyPair, { local: string; device: string }>();
+  const pairs = files.map(f => { const p = toPair(f); byPair.set(p, f); return p; });
+  for (const batch of buildCopyBatches(pairs, undefined, undefined, force)) {
+    const first = byPair.get(batch.pairs[0])!;
+    onProgress?.(done, total, direction === "up" ? first.device : first.local);
+    try {
+      const { stdout } = await runMpremote(["connect", connect, ...batch.args], { retryOnFailure: true });
+      result.copied += batch.pairs.length;
+      result.upToDate += countUpToDate(stdout);
+      log.debug(`copyMany(${direction}): batch of ${batch.pairs.length} done`);
+    } catch (batchError: any) {
+      log.warn(`copyMany(${direction}): batch of ${batch.pairs.length} failed, copying one by one:`, batchError?.message ?? batchError);
+      for (const pair of batch.pairs) {
+        const f = byPair.get(pair)!;
+        try {
+          if (direction === "up") await cpToDevice(f.local, f.device);
+          else await cpFromDevice(f.device, f.local);
+          result.copied++;
+        } catch (e: any) {
+          result.failed.push({ file: direction === "up" ? f.device : f.local, error: String(e?.message ?? e) });
+        }
+      }
+    }
+    done += batch.pairs.length;
+  }
+  onProgress?.(done, total, "");
+  if (direction === "up") clearFileTreeCache();
+  return result;
+}
+
+/**
+ * Uploads many files in batches. Board folders must already exist (see makeFoldersFor).
+ * `force`: copy without mpremote's per-file "up to date" check, for files already known to differ.
+ */
+export function cpManyToDevice(files: { local: string; device: string }[], onProgress?: (done: number, total: number, current: string) => void, force = false): Promise<BatchCopyResult> {
+  return copyMany("up", files, onProgress, force);
+}
+
+/** Downloads many files in batches. Local folders must already exist. */
+export function cpManyFromDevice(files: { local: string; device: string }[], onProgress?: (done: number, total: number, current: string) => void): Promise<BatchCopyResult> {
+  return copyMany("down", files, onProgress);
 }
 
 // Cleanup function for extension deactivation

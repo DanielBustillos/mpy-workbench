@@ -151,3 +151,33 @@ export function shortError(e: unknown): string {
   const line = msg.split(/\r?\n/).map(l => l.trim()).find(l => l.length > 0) ?? "";
   return line.length > 120 ? line.slice(0, 117) + "…" : line;
 }
+
+/** Why an upload failed, as far as the error text tells. */
+export type UploadFailureKind = "busy" | "disconnected" | "other";
+
+/**
+ * `portExists`: false when the selected port is a device file that is not there.
+ * mpremote prints the same "failed to access … (it may be in use by another
+ * program)" for a busy port and for a board that was unplugged.
+ */
+export function uploadFailureKind(e: unknown, portExists?: boolean): UploadFailureKind {
+  const msg = (e instanceof Error ? e.message : String(e)).toLowerCase();
+  if (portExists === false || /select a specific serial port|device not configured|serial port not found|could not open port|no device found/.test(msg)) {
+    return "disconnected";
+  }
+  if (/failed to access|in use by another program|resource busy|could not enter raw repl|timeout|serial read failed/.test(msg)) {
+    return "busy";
+  }
+  return "other";
+}
+
+/** Warning shown when auto-sync could not upload `what` (one file, or several with `plural`). */
+export function uploadFailureMessage(what: string, e: unknown, opts: { plural?: boolean; portExists?: boolean } = {}): string {
+  const later = "will be uploaded before the next Run file or after Stop";
+  const saved = `${what} ${opts.plural ? "were" : "was"} saved locally and ${later}`;
+  switch (uploadFailureKind(e, opts.portExists)) {
+    case "busy": return `Board busy: ${saved}.`;
+    case "disconnected": return `Board not connected: ${saved}.`;
+    default: return `Upload failed (${shortError(e)}): ${saved}.`;
+  }
+}

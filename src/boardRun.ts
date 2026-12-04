@@ -75,8 +75,8 @@ export function decideRun(info: BoardFileInfo, localSha256: string): RunDecision
  * so tracebacks name the file and VS Code can open it with Ctrl+click. Firmware
  * without compile() runs the source as is.
  */
-export function buildBoardRunCode(devicePath: string, traceName: string): string {
-  return [
+export function buildBoardRunCode(devicePath: string, traceName: string, expectedSha256?: string): string {
+  const run = [
     `_s = open(${pyStr(devicePath)}).read()`,
     "try:",
     ` _c = compile(_s, ${pyStr(traceName)}, 'exec')`,
@@ -84,6 +84,29 @@ export function buildBoardRunCode(devicePath: string, traceName: string): string
     " _c = _s",
     "del _s",
     "exec(_c, {'__name__': '__main__'})",
+  ];
+  if (!expectedSha256) return run.join("\n");
+  // Guard: run only if the board copy is the file the extension uploaded. F5 skips
+  // the separate board check when it just uploaded the file, so this catches an
+  // upload that failed in the terminal or a board changed by another tool.
+  // Firmware without hashlib.sha256 runs the file as is.
+  return [
+    "_ok = True",
+    "try:",
+    " import hashlib, binascii",
+    " _d = hashlib.sha256()",
+    ` with open(${pyStr(devicePath)}, 'rb') as _f:`,
+    "  while True:",
+    "   _b = _f.read(512)",
+    "   if not _b: break",
+    "   _d.update(_b)",
+    ` _ok = binascii.hexlify(_d.digest()).decode() == ${pyStr(expectedSha256.toLowerCase())}`,
+    "except (ImportError, AttributeError):",
+    " pass",
+    "if _ok:",
+    ...run.map(l => " " + l),
+    "else:",
+    ` print(${pyStr(`MPY Workbench: ${devicePath} on the board is not the file you saved, so it was not run. Save the file again (or use Upload) and run it.`)})`,
   ].join("\n");
 }
 
@@ -102,4 +125,72 @@ export function buildMakeDirsCode(dir: string): string {
     " except OSError:",
     "  pass",
   ].join("\n");
+}
+
+const RENAME_MARK = "MPYWB_RENAME";
+
+/**
+ * MicroPython code that renames `src` to `dst` with os.rename. `mpremote fs mv` cannot
+ * be used: mpremote 1.29 has no `mv`, and it accepts the command, exits 0 and does
+ * nothing. An existing `dst` is never overwritten.
+ */
+export function buildRenameCode(src: string, dst: string): string {
+  return [
+    "import os",
+    "try:",
+    ` os.stat(${pyStr(src)})`,
+    "except OSError:",
+    ` print('${RENAME_MARK}:missing')`,
+    "else:",
+    " try:",
+    `  os.stat(${pyStr(dst)})`,
+    `  print('${RENAME_MARK}:exists')`,
+    " except OSError:",
+    `  os.rename(${pyStr(src)}, ${pyStr(dst)})`,
+    `  print('${RENAME_MARK}:ok')`,
+  ].join("\n");
+}
+
+/** Checks the output of buildRenameCode; throws with a readable reason unless the rename was done. */
+export function parseRenameResult(stdout: string, src: string, dst: string): void {
+  const line = stdout.split(/\r?\n/).map(l => l.trim()).find(l => l.startsWith(`${RENAME_MARK}:`));
+  const rest = line?.slice(RENAME_MARK.length + 1);
+  if (rest === "ok") return;
+  if (rest === "missing") throw new Error(`${src} does not exist on the board`);
+  if (rest === "exists") throw new Error(`${dst} already exists on the board`);
+  throw new Error(`Unexpected answer from the board: ${stdout.trim() || "(empty)"}`);
+}
+
+const STAT_MARK = "MPYWB_STAT";
+
+/** What os.stat says about a board path. */
+export interface BoardStat {
+  mode: number;
+  size: number;
+  isDir: boolean;
+}
+
+/** MicroPython code that prints the mode and size of `devicePath`, or that it is missing (`mpremote fs stat` does not exist). */
+export function buildStatCode(devicePath: string): string {
+  return [
+    "import os",
+    "try:",
+    ` st = os.stat(${pyStr(devicePath)})`,
+    "except OSError:",
+    ` print('${STAT_MARK}:missing')`,
+    "else:",
+    ` print('${STAT_MARK}:%d:%d' % (st[0], st[6]))`,
+  ].join("\n");
+}
+
+/** Parses the output of buildStatCode: null when the path is missing; throws if the code did not run. */
+export function parseStatResult(stdout: string): BoardStat | null {
+  const line = stdout.split(/\r?\n/).map(l => l.trim()).find(l => l.startsWith(`${STAT_MARK}:`));
+  if (!line) throw new Error(`Unexpected answer from the board: ${stdout.trim() || "(empty)"}`);
+  const rest = line.slice(STAT_MARK.length + 1);
+  if (rest === "missing") return null;
+  const m = /^(\d+):(\d+)$/.exec(rest);
+  if (!m) throw new Error(`Unexpected answer from the board: ${line}`);
+  const mode = Number(m[1]);
+  return { mode, size: Number(m[2]), isDir: (mode & 0x4000) !== 0 };
 }

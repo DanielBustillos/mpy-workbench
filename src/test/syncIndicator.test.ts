@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
-import { SyncIndicator, shortError } from "../syncIndicator";
+import { SyncIndicator, shortError, uploadFailureKind, uploadFailureMessage } from "../syncIndicator";
 
 const F = "$(circle-filled)";
 const H = "$(circle-outline)";
@@ -78,4 +78,25 @@ test("abort with nothing uploaded restores the previous state", () => {
   s.end("a.py");
   s.abort();
   assert.equal(s.view().state, "ok");
+});
+
+test("upload failure: busy port, unplugged board, other errors", () => {
+  const access = new Error("mpremote: failed to access /dev/cu.usbmodem101 (it may be in use by another program)");
+  // mpremote says the same for both: the port file tells them apart
+  assert.equal(uploadFailureKind(access, true), "busy");
+  assert.equal(uploadFailureKind(access), "busy");
+  assert.equal(uploadFailureKind(access, false), "disconnected");
+  assert.equal(uploadFailureKind(new Error("Select a specific serial port first")), "disconnected");
+  assert.equal(uploadFailureKind(new Error("could not enter raw repl")), "busy");
+  assert.equal(uploadFailureKind(new Error("OSError: [Errno 28] ENOSPC")), "other");
+});
+
+test("upload failure messages name the file and what happens next", () => {
+  const access = new Error("mpremote: failed to access /dev/cu.usbmodem101 (it may be in use by another program)");
+  assert.equal(
+    uploadFailureMessage("lib/a.py", access, { portExists: true }),
+    "Board busy: lib/a.py was saved locally and will be uploaded before the next Run file or after Stop."
+  );
+  assert.match(uploadFailureMessage("3 files", access, { plural: true, portExists: false }), /^Board not connected: 3 files were saved locally/);
+  assert.match(uploadFailureMessage("a.py", new Error("OSError: [Errno 28] ENOSPC")), /^Upload failed \(OSError: \[Errno 28\] ENOSPC\): a\.py was saved/);
 });

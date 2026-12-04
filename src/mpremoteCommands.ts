@@ -150,8 +150,43 @@ function boardNotice(message: string): void {
   vscode.window.setStatusBarMessage(message, 4000);
 }
 
-/** Called after "Run file" uploaded the file, so the views can catch up. */
-export type RunFileHooks = { onUploaded?: (devicePath: string) => void };
+/**
+ * onUploaded: called after "Run file" uploaded the file, so the views can catch up.
+ * uploadFirst: upload the active file in the same mpremote call that runs it
+ * (`fs cp -f … + exec …`), used by F5 on an unsaved file with auto-sync on.
+ * onSentWithRun: called when that combined command was sent to the terminal. The
+ * extension cannot see whether the copy worked (the terminal runs it), so the file
+ * is not marked as confirmed on the board: the run code checks its hash, and the
+ * next Run file checks the board again.
+ */
+export type RunFileHooks = {
+  onUploaded?: (devicePath: string) => void;
+  uploadFirst?: boolean;
+  onSentWithRun?: (devicePath: string) => void;
+};
+
+/**
+ * SHA-256 of files this session put on the board (board path → hash). When the
+ * saved file matches, F5 skips the separate board check (one mpremote process);
+ * the run code still checks the hash on the board before running.
+ */
+const boardSha = new Map<string, string>();
+/** Board paths this session uploaded or checked, so their folder exists on the board. */
+const boardPaths = new Set<string>();
+/** True when this session uploaded (or checked) `devicePath`, so its folder exists on the board. */
+export function knowsBoardFile(devicePath: string): boolean { return boardPaths.has(devicePath); }
+/** The board copy of `devicePath` is known to have this hash (it was uploaded or checked). */
+export function rememberBoardSha(devicePath: string, sha256: string): void {
+  boardSha.set(devicePath, sha256.toLowerCase());
+  boardPaths.add(devicePath);
+}
+/** Forget one board path (and anything under it), or everything when called without a path. */
+export function forgetBoardSha(devicePath?: string): void {
+  if (devicePath === undefined) { boardSha.clear(); boardPaths.clear(); return; }
+  const under = (k: string) => k === devicePath || k.startsWith(devicePath.replace(/\/$/, "") + "/");
+  for (const k of [...boardSha.keys()]) if (under(k)) boardSha.delete(k);
+  for (const k of [...boardPaths]) if (under(k)) boardPaths.delete(k);
+}
 
 /**
  * Runs the active file's copy on the board; it never runs the local file.
@@ -192,41 +227,69 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
     await new Promise(r => setTimeout(r, 400));
   }
 
-  let info: BoardFileInfo;
-  try {
-    info = await mp.boardFileInfo(devicePath);
-  } catch (err: any) {
-    log.error(`Run file: could not check ${devicePath} on the board:`, err);
-    vscode.window.showErrorMessage(
-      `Run file: could not check ${rel} on the board (is a program still running? Stop it first): ${err?.message ?? String(err)}`
-    );
-    return;
-  }
-
   const localSha = createHash("sha256").update(await fs.readFile(filePath)).digest("hex");
-  const decision = decideRun(info, localSha);
-  if (decision !== "run") {
-    const upload = "Upload and Run";
-    const options = decision === "differs" ? [upload, "Run Board Version"] : [upload];
-    const question = decision === "missing"
-      ? `${rel} is not on the board. Upload it and run it?`
-      : `${rel} on the board is different from your local file. Upload your version and run it?`;
-    const choice = await vscode.window.showWarningMessage(question, { modal: true }, ...options);
-    if (!choice) return;
-    if (choice === upload) {
-      try {
-        await mp.cpToDevice(filePath, devicePath);
-        log.info(`Run file: uploaded ${rel} to ${devicePath}`);
-        hooks.onUploaded?.(devicePath);
-      } catch (err: any) {
-        log.error(`Run file: upload of ${rel} failed:`, err);
-        vscode.window.showErrorMessage(`Run file: upload of ${rel} failed: ${err?.message ?? String(err)}`);
-        return;
+  // The sha the board copy must have for the run code to run it (undefined: no check)
+  let expectedSha: string | undefined = localSha;
+  const uploadInRun = !!hooks.uploadFirst;
+
+  if (uploadInRun) {
+    // Uploaded below, in the same mpremote call as the run
+  } else if (boardSha.get(devicePath) === localSha) {
+    // This session uploaded exactly this file: no separate board check
+    log.debug(`Run file: ${devicePath} was uploaded in this session, skipping the board check`);
+  } else {
+    let info: BoardFileInfo;
+    try {
+      info = await mp.boardFileInfo(devicePath);
+    } catch (err: any) {
+      log.error(`Run file: could not check ${devicePath} on the board:`, err);
+      vscode.window.showErrorMessage(
+        `Run file: could not check ${rel} on the board (is a program still running? Stop it first): ${err?.message ?? String(err)}`
+      );
+      return;
+    }
+
+    const decision = decideRun(info, localSha);
+    if (decision === "run") {
+      if (info.sha256) rememberBoardSha(devicePath, info.sha256);
+      else expectedSha = undefined; // firmware without hashlib: nothing to compare
+    } else {
+      const upload = "Upload and Run";
+      const options = decision === "differs" ? [upload, "Run Board Version"] : [upload];
+      const question = decision === "missing"
+        ? `${rel} is not on the board. Upload it and run it?`
+        : `${rel} on the board is different from your local file. Upload your version and run it?`;
+      const choice = await vscode.window.showWarningMessage(question, { modal: true }, ...options);
+      if (!choice) return;
+      if (choice === upload) {
+        try {
+          await mp.cpToDevice(filePath, devicePath);
+          rememberBoardSha(devicePath, localSha);
+          log.info(`Run file: uploaded ${rel} to ${devicePath}`);
+          hooks.onUploaded?.(devicePath);
+        } catch (err: any) {
+          log.error(`Run file: upload of ${rel} failed:`, err);
+          vscode.window.showErrorMessage(`Run file: upload of ${rel} failed: ${err?.message ?? String(err)}`);
+          return;
+        }
+      } else {
+        expectedSha = undefined; // run the board version as it is
       }
     }
   }
 
-  const cmd = await buildMpremoteTerminalCommand(["connect", device, "exec", buildBoardRunCode(devicePath, path.relative(ws.uri.fsPath, filePath).split(path.sep).join("/"))]);
+  const traceName = path.relative(ws.uri.fsPath, filePath).split(path.sep).join("/");
+  const args = ["connect", device];
+  if (uploadInRun) {
+    // mpremote stops at the copy if it fails, so the old board copy never runs
+    args.push("fs", "cp", "-f", filePath, `:${devicePath}`, "+");
+    // Not confirmed: if the copy fails in the terminal, the next Run file checks the board
+    boardSha.delete(devicePath);
+    log.info(`Run file: uploading ${rel} to ${devicePath} and running it in one call`);
+    hooks.onSentWithRun?.(devicePath);
+  }
+  args.push("exec", buildBoardRunCode(devicePath, traceName, expectedSha));
+  const cmd = await buildMpremoteTerminalCommand(args);
 
   if (runFileTerminal) {
     const alive = vscode.window.terminals.some(t => t === runFileTerminal);
