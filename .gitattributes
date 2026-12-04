@@ -1,2 +1,3 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Normalize text files to LF, in the repository and in checkouts
+# (the Claude plugin directory requires a fixed line ending)
+* text=auto eol=lf
