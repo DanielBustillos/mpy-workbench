@@ -63,7 +63,7 @@ def pick_port(port=None):
 def _port_error(port, e):
     text = str(e)
     low = text.lower()
-    if "busy" in low or "lock" in low or "access is denied" in low or "permission" in low and "denied" in low and os.name == "nt":
+    if "busy" in low or "lock" in low or "failed to access" in low or "access is denied" in low or "permission" in low and "denied" in low and os.name == "nt":
         return ("The port %s is in use by another program. If VS Code with MPY Workbench is open, run "
                 "\"MPY Workbench: Release Serial Port\" there; otherwise close Thonny, a serial monitor or "
                 "another mpremote. (%s)" % (port, text))
@@ -72,6 +72,51 @@ def _port_error(port, e):
     if "no such file" in low or "could not open port" in low or "filenotfound" in low:
         return "The port %s does not exist (anymore). Is the board plugged in? (%s)" % (port, text)
     return "Could not open %s: %s" % (port, text)
+
+
+class _Pushback:
+    """The serial port with room to give bytes back. run() reads output in chunks, so it
+    may read past the end of a command; mpremote expects the raw REPL's ">" prompt that
+    follows to still be there for the next command, so run() puts it back."""
+
+    def __init__(self, ser):
+        object.__setattr__(self, "ser", ser)
+        object.__setattr__(self, "buf", bytearray())
+
+    def __getattr__(self, name):
+        return getattr(self.ser, name)
+
+    def __setattr__(self, name, value):
+        setattr(self.ser, name, value)
+
+    def unread(self, data):
+        self.buf[0:0] = data
+
+    def read(self, n=1):
+        if self.buf:
+            out = bytes(self.buf[:n])
+            del self.buf[: len(out)]
+            if len(out) < n and self.ser.in_waiting:
+                out += self.ser.read(min(n - len(out), self.ser.in_waiting))
+            return out
+        return self.ser.read(n)
+
+    @property
+    def in_waiting(self):
+        return len(self.buf) + self.ser.in_waiting
+
+    def inWaiting(self):
+        return self.in_waiting
+
+
+def _fs_error(path, e):
+    import errno
+
+    if getattr(e, "errno", None) == errno.ENOENT or isinstance(e, FileNotFoundError):
+        return "No such file or folder on the board: %s" % path
+    if getattr(e, "errno", None) in (errno.EISDIR, errno.ENOTDIR):
+        return "%s on the board is %s" % (path, "a folder" if e.errno == errno.EISDIR else "not a folder")
+    return "%s on the board: %s" % (path, e)
 
 
 class Board:
@@ -84,6 +129,7 @@ class Board:
             self.t = SerialTransport(port, baudrate=115200, exclusive=True)
         except Exception as e:  # serial.SerialException, OSError…
             raise BoardError(_port_error(port, e))
+        self.t.serial = _Pushback(self.t.serial)
         self.in_raw = False
         self.leave_running = False
 
@@ -143,6 +189,8 @@ class Board:
                 time.sleep(0.01)
             out, err, done = split_raw_output(bytes(data))
             if done:
+                end = bytes(data).index(b"\x04", bytes(data).index(b"\x04") + 1) + 1
+                ser.unread(bytes(data[end:]))  # the ">" prompt: mpremote reads it next
                 break
             now = time.monotonic()
             if stop_deadline is None and now >= deadline:
@@ -154,14 +202,6 @@ class Board:
                 stop_deadline = now + 5
             elif stop_deadline is not None and now >= stop_deadline:
                 raise BoardError("The program did not stop after Ctrl-C. Reset the board (press its reset button).")
-        # The raw REPL ends each command with a ">" prompt
-        end = time.monotonic() + 0.5
-        while time.monotonic() < end:
-            if ser.in_waiting:
-                if ser.read(ser.in_waiting).endswith(b">"):
-                    break
-            else:
-                time.sleep(0.005)
         return self._result(out, err, finished=True, still_running=False, stopped=stopped)
 
     @staticmethod
@@ -238,7 +278,11 @@ class Board:
     def listdir(self, path):
         self._raw()
         out = []
-        for e in self.t.fs_listdir(path):
+        try:
+            entries = self.t.fs_listdir(path)
+        except OSError as e:
+            raise BoardError(_fs_error(path, e))
+        for e in entries:
             name = getattr(e, "name", None) or e[0]
             mode = e[1]
             size = e[3] if len(e) > 3 else 0
@@ -248,6 +292,9 @@ class Board:
 
     def read_text(self, path, limit=MAX_OUTPUT):
         self._raw()
-        data = self.t.fs_readfile(path)
+        try:
+            data = self.t.fs_readfile(path)
+        except OSError as e:
+            raise BoardError(_fs_error(path, e))
         text = data.decode("utf-8", "replace")
         return text if len(text) <= limit else text[:limit] + "\n…(cut at %d characters)" % limit
