@@ -9,6 +9,23 @@ import { log } from "./logger";
 import { resolveSyncRoot, syncRelative } from "./syncRoot";
 import { BoardFileInfo, buildBoardRunCode, decideRun } from "./boardRun";
 import { createHash } from "node:crypto";
+import { boardTerminalNote, getBoardTerminal, openBoardRepl } from "./boardTerminal";
+
+/** True when board operations go through the board link (one process holding the port). */
+function useLink(): boolean {
+  return mp.boardLinkEnabled();
+}
+
+/** Stops a program started over the link (Ctrl-C) and waits until the board is free. */
+async function interruptLinkProgram(): Promise<void> {
+  const link = mp.currentBoardLink();
+  if (!link || link.mode !== "run") return;
+  for (let i = 0; i < 3 && link.mode === "run"; i++) {
+    link.interrupt();
+    const until = Date.now() + 700;
+    while (link.mode === "run" && Date.now() < until) await new Promise(r => setTimeout(r, 20));
+  }
+}
 
 /** Configured serial port without the optional `serial://` prefix, or undefined for "auto". */
 function getConfiguredDevice(): string | undefined {
@@ -56,6 +73,7 @@ async function writeRawToSerialPort(port: string, data: Buffer): Promise<void> {
 
 // Disconnect the ESP32 REPL terminal but leave it open
 export async function disconnectReplTerminal() {
+  if (useLink()) return; // the link keeps the REPL and the operations on one port
   if (replTerminal) {
     try {
       // For mpremote, send Ctrl-X to exit cleanly
@@ -67,7 +85,7 @@ export async function disconnectReplTerminal() {
 }
 
 export async function restartReplInExistingTerminal() {
-  if (!replTerminal) return;
+  if (useLink() || !replTerminal) return;
   try {
     // After Ctrl-X mpremote exits but the terminal's shell stays, so the same
     // terminal is reused; a closed terminal is replaced by a new one.
@@ -85,6 +103,11 @@ export async function restartReplInExistingTerminal() {
 }
 
 export async function serialSendCtrlC(): Promise<void> {
+  if (useLink()) {
+    mp.currentBoardLink()?.interrupt();
+    boardNotice("Board: interrupt sent");
+    return;
+  }
   await autoStopIfEnabled();
   // Use robust interrupt method
   try {
@@ -96,6 +119,26 @@ export async function serialSendCtrlC(): Promise<void> {
 }
 
 export async function stop(): Promise<void> {
+  if (useLink()) {
+    // A running program: Ctrl-C, and the REPL keeps its variables. Nothing running:
+    // soft reset (a clean board, like Thonny's Stop/Restart).
+    const link = mp.currentBoardLink();
+    try {
+      if (link?.mode === "run") {
+        await interruptLinkProgram();
+        boardNotice("Board: program stopped");
+      } else {
+        const p = getConfiguredDevice();
+        if (!p) { vscode.window.showErrorMessage("Stop: select a specific serial port first (not 'auto')."); return; }
+        await mp.runMpremote(["connect", p, "soft-reset"]);
+        if (mp.currentBoardLink()?.mode === "repl") boardTerminalNote("[soft reset]");
+        boardNotice("Board: stopped (soft reset)");
+      }
+    } catch (e: any) {
+      vscode.window.showErrorMessage(`Stop failed: ${e?.message ?? e}`);
+    }
+    return;
+  }
   // Always free the port held by "Run file" first: on Windows the port is exclusive
   // and there is no direct serial write, so the interrupt below needs it.
   await abortRunFileTerminal();
@@ -113,6 +156,19 @@ export async function stop(): Promise<void> {
  * started by "Run file" is stopped first instead of failing on a busy port.
  */
 export async function softReset(): Promise<void> {
+  if (useLink()) {
+    const p = getConfiguredDevice();
+    if (!p) { vscode.window.showErrorMessage("Soft reset: select a specific serial port first (not 'auto')."); return; }
+    try {
+      await interruptLinkProgram();
+      await mp.runMpremote(["connect", p, "soft-reset"]);
+      if (mp.currentBoardLink()?.mode === "repl") boardTerminalNote("[soft reset]");
+      boardNotice(`Board: soft reset (${p})`);
+    } catch (e: any) {
+      vscode.window.showErrorMessage(`Soft reset failed: ${e?.message ?? e}`);
+    }
+    return;
+  }
   await abortRunFileTerminal();
   // If REPL terminal is open, prefer sending through it to avoid port conflicts
   if (isReplOpen()) {
@@ -207,6 +263,7 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
   const filePath = ed.document.uri.fsPath;
   const ws = vscode.workspace.workspaceFolders?.[0];
   const rel = ws ? syncRelative(getSyncRoot(ws), filePath) : undefined;
+  if (ws && rel) lastRunFile = filePath;
   if (!ws || !rel) {
     vscode.window.showErrorMessage(
       `Run file: ${path.basename(filePath)} is not in the project folder synced to the board (mpyWorkbench.localRoot), so it has no place on the board.`
@@ -279,6 +336,23 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
   }
 
   const traceName = path.relative(ws.uri.fsPath, filePath).split(path.sep).join("/");
+  if (useLink()) {
+    if (uploadInRun) {
+      // Over the link the upload is its own fast request, so it is confirmed before running
+      try {
+        await mp.cpToDevice(filePath, devicePath);
+        rememberBoardSha(devicePath, localSha);
+        hooks.onUploaded?.(devicePath);
+        hooks.onSentWithRun?.(devicePath);
+      } catch (err: any) {
+        log.error(`Run file: upload of ${rel} failed:`, err);
+        vscode.window.showErrorMessage(`Run file: upload of ${rel} failed: ${err?.message ?? String(err)}`);
+        return;
+      }
+    }
+    await runOverLink(device, rel, buildBoardRunCode(devicePath, traceName, expectedSha, { shareGlobals: true }));
+    return;
+  }
   const args = ["connect", device];
   if (uploadInRun) {
     // mpremote stops at the copy if it fails, so the old board copy never runs
@@ -306,6 +380,51 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
   runFileTerminalBusy = true;
 }
 
+/** Local path of the file last started with Run file (run again when a save restarts it). */
+let lastRunFile: string | undefined;
+export function getLastRunFile(): string | undefined { return lastRunFile; }
+
+/**
+ * Runs the file last started with Run file again, over the link, without questions:
+ * used when a save restarts the running program, right after uploading. The board copy must match the saved file.
+ */
+export async function rerunLastFile(): Promise<void> {
+  const filePath = lastRunFile;
+  const device = getConfiguredDevice();
+  const ws = vscode.workspace.workspaceFolders?.[0];
+  if (!filePath || !device || !ws) return;
+  const rel = syncRelative(getSyncRoot(ws), filePath);
+  if (!rel) return;
+  let data: Buffer;
+  try { data = await fs.readFile(filePath); } catch { lastRunFile = undefined; return; }
+  const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
+  const devicePath = toDevicePath(rel, rootPath);
+  const traceName = path.relative(ws.uri.fsPath, filePath).split(path.sep).join("/");
+  const sha = createHash("sha256").update(data).digest("hex");
+  await runOverLink(device, rel, buildBoardRunCode(devicePath, traceName, sha, { shareGlobals: true }));
+}
+
+/**
+ * Runs code in the MPY Board terminal over the link: soft reset (fresh modules), the
+ * program's output as it comes, then the REPL with the program's variables.
+ */
+async function runOverLink(device: string, rel: string, code: string): Promise<void> {
+  let link;
+  try {
+    link = await mp.getBoardLink(device);
+  } catch (err: any) {
+    vscode.window.showErrorMessage(`Run file: could not connect to the board: ${err?.message ?? String(err)}`);
+    return;
+  }
+  getBoardTerminal().show(true);
+  boardTerminalNote(`\n▶ Run ${rel}`);
+  log.info(`Run file: running ${rel} over the board link`);
+  link.run(code, { softReset: true, repl: true }).then(
+    r => log.debug(`Run file: ${rel} ended (rc ${r.rc})`),
+    (e: any) => boardTerminalNote(`[run failed: ${String(e?.message ?? e).split("\n")[0]}]`)
+  );
+}
+
 let runFileTerminal: vscode.Terminal | undefined;
 /** True after "Run file" started a program that has not been aborted yet. */
 let runFileTerminalBusy = false;
@@ -320,6 +439,7 @@ function autoStopEnabled(): boolean {
  * shell is harmless (it only clears the prompt line).
  */
 export async function abortRunFileTerminal(): Promise<void> {
+  if (useLink()) { await interruptLinkProgram(); return; }
   if (!runFileTerminal || !runFileTerminalBusy) return;
   runFileTerminalBusy = false;
   if (!vscode.window.terminals.some(t => t === runFileTerminal)) return;
@@ -376,11 +496,17 @@ export async function getReplTerminal(context?: vscode.ExtensionContext): Promis
 }
 
 export function isReplOpen(): boolean {
-  if (!replTerminal) return false;
+  if (useLink() || !replTerminal) return false;
   return vscode.window.terminals.some(t => t === replTerminal);
 }
 
 export async function closeReplTerminal() {
+  if (useLink()) {
+    // Leave the REPL; the MPY Board terminal stays for the next run
+    const l = mp.currentBoardLink();
+    if (l?.mode === "repl") await l.raw().catch(() => {});
+    return;
+  }
   if (replTerminal) {
     try {
       replTerminal.dispose();
@@ -391,6 +517,14 @@ export async function closeReplTerminal() {
 }
 
 export async function openReplTerminal() {
+  if (useLink()) {
+    try {
+      await openBoardRepl();
+    } catch (e: any) {
+      vscode.window.showErrorMessage(`Could not open the REPL: ${e?.message ?? e}`);
+    }
+    return;
+  }
   // Start from a fresh terminal: it frees the port for the handshake below and
   // recovers from an earlier mpremote that exited with an error.
   await closeReplTerminal();

@@ -52,6 +52,7 @@ Prefer a guided tour? Run **`MPY Workbench: Get Started`**. It walks you through
 - If the board copy is missing or differs from your local file, it asks first: **Upload and Run** or **Run Board Version**.
 - `if __name__ == "__main__":` blocks run, and tracebacks name your file.
 - Starting a new run stops the previous one automatically.
+- **Saving restarts a running program**: while a program started with Run file is running, saving (with auto-sync on) stops it, uploads what changed and runs it again, about half a second from Ctrl+S to the new version running. When the program has ended or you stopped it, saving only uploads.
 - Shortcuts are active while a serial port is selected. Turn them off with `mpyWorkbench.thonnyShortcuts`.
 
 ### Auto-sync on save, with a live indicator
@@ -90,9 +91,18 @@ From the **Sync Utilities** view:
 Both compare files by hash first and only transfer what changed, so a second sync takes a second or two. Text files of 4 KB or more are sent compressed when the board's firmware has the `deflate` module (MicroPython 1.21+), about 2 to 2.5 times faster. Binary files (images, `.mpy`) are sent as base64, about twice as fast as before, on any firmware.
 - **Clear Device Files**: deletes every file on the device.
 
-### REPL and board control
+### One terminal, one open connection
 
-- An integrated **MicroPython REPL** terminal that steps aside for uploads and comes back afterwards.
+The extension keeps the board's serial port open in a single background process (the *board link*) instead of starting `mpremote` for every action. Listing, hashing and checking files take a fraction of the time, and the port is never "in use" by the extension itself.
+
+- **Run file**, its output and the **REPL** share one terminal, **MPY Board**. When the program ends, or you press Ctrl-C, you land in the REPL with the program's variables still there, ready to inspect.
+- Type in the terminal at any time: keys go to the running program (`input()` works) or to the REPL. Multi-line pastes keep their indentation.
+- Uploads and auto-sync work while the REPL is open, without closing it.
+- **MPY Workbench: Release Serial Port** frees the port for another app (Thonny, a serial monitor). The next action opens it again.
+- Turn it off with `mpyWorkbench.boardLink` to go back to one `mpremote` process per action.
+
+### Board control
+
 - **Stop**, **Soft Reset** (Ctrl-C + Ctrl-D) and **Interrupt** from **Board Actions**, with a single status bar message instead of pop-ups.
 
 ## Configuration
@@ -108,6 +118,7 @@ Settings live under **MPY Workbench** in VS Code settings. The most useful ones:
 | `mpyWorkbench.autoStopBeforeBoardAction` | `false` | Stop a running program (Ctrl-C) before uploads, sync, Run file, Stop and Soft Reset |
 | `mpyWorkbench.thonnyShortcuts` | `true` | `F5` / `Cmd+F2` shortcuts |
 | `mpyWorkbench.pythonPath` | `""` | Python used to run mpremote. Empty means pick one that has mpremote |
+| `mpyWorkbench.boardLink` | `true` | Keep the port open in one process and use the MPY Board terminal |
 | `mpyWorkbench.debugLogging` | `false` | Detailed logs in the **MPY Workbench** output channel |
 
 <details>
@@ -139,7 +150,8 @@ In an untrusted workspace, `mpyWorkbench.pythonPath`, `mpyWorkbench.connect` and
 
 | Problem | Try this |
 |---|---|
-| *failed to access … (it may be in use by another program)* | A program or another app holds the port. Press **Stop**, close other serial monitors, or enable `mpyWorkbench.autoStopBeforeBoardAction`. |
+| *failed to access … (it may be in use by another program)* | Another app holds the port. Close other serial monitors, or press **Stop**. To let another app use the board, run **MPY Workbench: Release Serial Port**. |
+| *the board is busy running a program* | A program started with **Run file** is running. Press **Stop** or Ctrl-C in the **MPY Board** terminal. Saved changes are kept as pending. |
 | *mpremote not found* | Run **`MPY Workbench: Select Python Interpreter`** or `pip install -U mpremote`. |
 | Board Files is empty | Check the cable and port, and that no program is running. Then click **Refresh**. |
 | Anything else | Open **`MPY Workbench: Show Log`**, enable `mpyWorkbench.debugLogging`, and [open an issue](https://github.com/DanielBustillos/mpy-workbench/issues) with the log. |

@@ -165,7 +165,7 @@ export function uploadFailureKind(e: unknown, portExists?: boolean): UploadFailu
   if (portExists === false || /select a specific serial port|device not configured|serial port not found|could not open port|no device found/.test(msg)) {
     return "disconnected";
   }
-  if (/failed to access|in use by another program|resource busy|could not enter raw repl|timeout|serial read failed/.test(msg)) {
+  if (/failed to access|in use by another program|board is busy|resource busy|could not enter raw repl|timeout|serial read failed/.test(msg)) {
     return "busy";
   }
   return "other";

@@ -31,10 +31,14 @@ import {
   clearRunFileTerminalIf,
   rememberBoardSha,
   forgetBoardSha,
-  knowsBoardFile
+  knowsBoardFile,
+  getLastRunFile,
+  rerunLastFile
 } from "./mpremoteCommands";
+import { RunOnSave } from "./runOnSave";
 import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython } from "./pythonInterpreter";
 import { log } from "./logger";
+import { initBoardTerminal } from "./boardTerminal";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
 import { SyncIndicator, shortError, uploadFailureMessage } from "./syncIndicator";
@@ -48,6 +52,12 @@ export function activate(context: vscode.ExtensionContext) {
   // Copies of the large files last uploaded, kept per workspace so that after a
   // restart a save still sends only what changed
   mp.setBoardContentStore(path.join((context.storageUri ?? context.globalStorageUri).fsPath, "board-content"));
+  // One terminal for Run file and the REPL, fed by the board link
+  initBoardTerminal(context);
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
+    // Another port, or the link turned off: release the port held now
+    if (e.affectsConfiguration("mpyWorkbench.connect") || e.affectsConfiguration("mpyWorkbench.boardLink")) void mp.closeBoardLink();
+  }));
   // Helper to get workspace folder or throw error
   function getWorkspaceFolder(): vscode.WorkspaceFolder {
     const ws = vscode.workspace.workspaceFolders?.[0];
@@ -696,6 +706,10 @@ export function activate(context: vscode.ExtensionContext) {
       await flushPendingUploads(false);
     }),
     vscode.commands.registerCommand("mpyWorkbench.uploadPending", () => flushPendingUploads(true)),
+    vscode.commands.registerCommand("mpyWorkbench.releasePort", async () => {
+      await mp.closeBoardLink();
+      vscode.window.setStatusBarMessage("Board: serial port released (it reconnects on the next action)", 4000);
+    }),
     vscode.commands.registerCommand("mpyWorkbench.softReset", softReset),
 
     vscode.commands.registerCommand("mpyWorkbench.uploadToBoard", async (node?: LocalFileNode) => {
@@ -1586,8 +1600,10 @@ export function activate(context: vscode.ExtensionContext) {
         if (!devicePath) continue;
         items.push({ localPath: doc.uri.fsPath, devicePath, rel: syncRelative(getSyncRoot(ws), doc.uri.fsPath) ?? devicePath });
       }
-      if (items.length === 1) await uploadSavedOne(items[0], quiet);
-      else if (items.length > 1) await uploadSavedMany(items, quiet);
+      if (items.length > 0) {
+        if (programRunning() || runOnSave.busy) await runOnSave.saved(items.map(item => ({ item, quiet })));
+        else await uploadSaved(items, quiet);
+      }
     } catch (e) {
       log.error("Auto-upload failed:", e);
     } finally {
@@ -1595,7 +1611,27 @@ export function activate(context: vscode.ExtensionContext) {
     }
   }
 
-  async function uploadSavedOne(item: PendingUpload, quiet: boolean): Promise<void> {
+  /** Uploads saved files; returns the ones that failed (kept as pending). */
+  function uploadSaved(items: PendingUpload[], quiet: boolean): Promise<PendingUpload[]> {
+    return items.length === 1 ? uploadSavedOne(items[0], quiet) : uploadSavedMany(items, quiet);
+  }
+
+  // While a program started with Run file is running, saving restarts it with the new
+  // code: stop, upload what changed, run it again (needs the board link)
+  function programRunning(): boolean {
+    return mp.boardLinkEnabled() && mp.currentBoardLink()?.mode === "run" && !!getLastRunFile();
+  }
+  const runOnSave = new RunOnSave<{ item: PendingUpload; quiet: boolean }>({
+    stop: () => abortRunFileTerminal(),
+    upload: async saves => {
+      const failed = await uploadSaved(saves.map(x => x.item), saves.every(x => x.quiet));
+      return saves.filter(x => failed.includes(x.item));
+    },
+    run: () => rerunLastFile(),
+    isRunning: programRunning,
+  });
+
+  async function uploadSavedOne(item: PendingUpload, quiet: boolean): Promise<PendingUpload[]> {
     syncIndicator.begin();
     try {
       const sha = createHash("sha256").update(await fs.readFile(item.localPath)).digest("hex");
@@ -1604,15 +1640,17 @@ export function activate(context: vscode.ExtensionContext) {
       syncIndicator.end(item.rel);
       tree.addNode(item.devicePath, false);
       pending.remove(item.devicePath);
+      return [];
     } catch (e) {
       syncIndicator.end(item.rel, shortError(e));
       log.error(`Auto-upload failed for ${item.rel}:`, e);
       // Keep the change so it reaches the board later instead of being lost
       await reportAutoUploadFailure([item], e, quiet);
+      return [item];
     }
   }
 
-  async function uploadSavedMany(items: PendingUpload[], quiet: boolean): Promise<void> {
+  async function uploadSavedMany(items: PendingUpload[], quiet: boolean): Promise<PendingUpload[]> {
     for (const _ of items) syncIndicator.begin();
     const shas = new Map<string, string>();
     let result: mp.BatchCopyResult;
@@ -1631,7 +1669,7 @@ export function activate(context: vscode.ExtensionContext) {
       for (const i of items) syncIndicator.end(i.rel, shortError(e));
       log.error(`Auto-upload of ${items.length} files failed:`, e);
       await reportAutoUploadFailure(items, e, quiet);
-      return;
+      return items;
     }
     const failedErr = new Map(result.failed.map(f => [f.file, f.error]));
     const failed: PendingUpload[] = [];
@@ -1650,6 +1688,7 @@ export function activate(context: vscode.ExtensionContext) {
     }
     log.info(`Auto-sync: uploaded ${items.length - failed.length} of ${items.length} saved files together`);
     if (failed.length > 0) await reportAutoUploadFailure(failed, new Error(result.failed[0].error), quiet);
+    return failed;
   }
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument(async (doc) => {
