@@ -263,6 +263,7 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
   const filePath = ed.document.uri.fsPath;
   const ws = vscode.workspace.workspaceFolders?.[0];
   const rel = ws ? syncRelative(getSyncRoot(ws), filePath) : undefined;
+  if (ws && rel) lastRunFile = filePath;
   if (!ws || !rel) {
     vscode.window.showErrorMessage(
       `Run file: ${path.basename(filePath)} is not in the project folder synced to the board (mpyWorkbench.localRoot), so it has no place on the board.`
@@ -377,6 +378,30 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
   runFileTerminal.sendText(cmd, true);
   runFileTerminal.show(true);
   runFileTerminalBusy = true;
+}
+
+/** Local path of the file last started with Run file (what Run on save runs again). */
+let lastRunFile: string | undefined;
+export function getLastRunFile(): string | undefined { return lastRunFile; }
+
+/**
+ * Runs the file last started with Run file again, over the link, without questions:
+ * used by Run on save right after uploading. The board copy must match the saved file.
+ */
+export async function rerunLastFile(): Promise<void> {
+  const filePath = lastRunFile;
+  const device = getConfiguredDevice();
+  const ws = vscode.workspace.workspaceFolders?.[0];
+  if (!filePath || !device || !ws) return;
+  const rel = syncRelative(getSyncRoot(ws), filePath);
+  if (!rel) return;
+  let data: Buffer;
+  try { data = await fs.readFile(filePath); } catch { lastRunFile = undefined; return; }
+  const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
+  const devicePath = toDevicePath(rel, rootPath);
+  const traceName = path.relative(ws.uri.fsPath, filePath).split(path.sep).join("/");
+  const sha = createHash("sha256").update(data).digest("hex");
+  await runOverLink(device, rel, buildBoardRunCode(devicePath, traceName, sha, { shareGlobals: true }));
 }
 
 /**

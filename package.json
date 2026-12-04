@@ -346,6 +346,12 @@
         "category": "MPY Workbench"
       },
       {
+        "command": "mpyWorkbench.toggleRunOnSave",
+        "title": "Toggle Run on Save",
+        "category": "MPY Workbench",
+        "icon": "$(debug-restart)"
+      },
+      {
         "command": "mpyWorkbench.releasePort",
         "title": "Release Serial Port",
         "category": "MPY Workbench",
@@ -708,6 +714,11 @@
           "type": "boolean",
           "default": true,
           "description": "Keep the board's serial port open in one background process (much faster: no new mpremote process, port opening and soft reset per action) and use one \"MPY Board\" terminal for Run file and the REPL. Turn off to use one mpremote process per action, as before 0.4.0. Use \"Release Serial Port\" to let another program use the board."
+        },
+        "mpyWorkbench.runOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run on save: saving a project file stops the program on the board, uploads what changed and runs the file last started with Run file again (like nodemon). Needs mpyWorkbench.boardLink. Saves are uploaded even with auto-sync off."
         },
         "mpyWorkbench.usePyRawList": {
           "type": "boolean",
