@@ -35,6 +35,8 @@ import { log } from "./logger";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
 import { SyncIndicator, shortError } from "./syncIndicator";
+import { needsDownload, needsUpload } from "./batchTransfer";
+import { createHash } from "node:crypto";
 
 export function activate(context: vscode.ExtensionContext) {
   // Check if mpremote is available
@@ -808,7 +810,8 @@ export function activate(context: vscode.ExtensionContext) {
         const syncRoot = getSyncRoot(ws);
         const man = await buildManifest(syncRoot, matcher2);
 
-        // Upload all files with progress using single mpremote fs cp command
+        // Upload all files with progress, many files per mpremote process
+        let summary = "";
         await vscode.window.withProgress({
           location: vscode.ProgressLocation.Notification,
           title: "Uploading all files to board...",
@@ -825,227 +828,64 @@ export function activate(context: vscode.ExtensionContext) {
           progress.report({ increment: 0, message: `Found ${total} files to upload` });
 
           await withAutoSuspend(async () => {
-            // First, create all necessary directories on the device in hierarchical order
-            progress.report({ increment: 5, message: "Creating directories on device..." });
-
-            // Collect all unique directory paths that need to be created
-            const allDirectories = new Set<string>();
+            // Skip manifest entries that no longer exist locally
+            const validFiles: string[] = [];
+            const missingFiles: string[] = [];
             for (const relativePath of files) {
-              const devicePath = path.posix.join(rootPath, relativePath);
-              const deviceDir = path.posix.dirname(devicePath);
-
-              if (deviceDir !== '.' && deviceDir !== rootPath) {
-                // Add all parent directories to the set
-                let currentDir = deviceDir;
-                while (currentDir !== rootPath && currentDir !== '/') {
-                  allDirectories.add(currentDir);
-                  currentDir = path.posix.dirname(currentDir);
-                }
-              }
-            }
-
-            // Sort directories by depth (shallowest first) to ensure parent directories are created before children
-            const sortedDirectories = Array.from(allDirectories).sort((a, b) => {
-              const depthA = a.split('/').filter(p => p).length;
-              const depthB = b.split('/').filter(p => p).length;
-              return depthA - depthB;
-            });
-
-            log.debug(`syncBaseline: Need to create ${sortedDirectories.length} directories:`, sortedDirectories);
-
-            // Create directories in hierarchical order with retry logic
-            let createdCount = 0;
-            let failedDirectories: string[] = [];
-
-            log.debug(`syncBaseline: Starting directory creation for ${sortedDirectories.length} directories...`);
-
-            for (const deviceDir of sortedDirectories) {
-              let created = false;
-              let attempts = 0;
-              const maxAttempts = 3;
-
-              while (!created && attempts < maxAttempts) {
-                attempts++;
-                try {
-                  log.debug(`syncBaseline: Creating directory ${deviceDir} (attempt ${attempts}/${maxAttempts})`);
-                  await mp.mkdir(deviceDir);
-                  tree.addNode(deviceDir, true); // Add folder to tree
-                  created = true;
-                  createdCount++;
-                  log.debug(`syncBaseline: ✓ Created directory ${deviceDir} (${createdCount}/${sortedDirectories.length})`);
-                } catch (error: any) {
-                  log.debug(`syncBaseline: ✗ Directory ${deviceDir} creation failed (attempt ${attempts}):`, error.message);
-
-                  if (attempts >= maxAttempts) {
-                    failedDirectories.push(deviceDir);
-                    log.error(`syncBaseline: ✗✗ Giving up on directory ${deviceDir} after ${maxAttempts} attempts`);
-                  } else {
-                    // Wait a bit before retrying
-                    await new Promise(resolve => setTimeout(resolve, 100));
-                  }
-                }
-              }
-            }
-
-            log.debug(`syncBaseline: Directory creation completed. Created ${createdCount} out of ${sortedDirectories.length} directories.`);
-
-            if (failedDirectories.length > 0) {
-              log.error(`syncBaseline: Failed to create ${failedDirectories.length} directories:`, failedDirectories);
-            }
-
-            // Verify that ALL directories exist before proceeding with bulk upload
-            log.debug(`syncBaseline: Verifying ALL directories exist before bulk upload...`);
-            let allDirectoriesExist = true;
-            const verificationFailures: string[] = [];
-
-            for (const deviceDir of sortedDirectories) {
               try {
-                const exists = await mp.fileExists(deviceDir);
-                if (!exists) {
-                  log.error(`syncBaseline: ✗ Directory ${deviceDir} does not exist!`);
-                  verificationFailures.push(deviceDir);
-                  allDirectoriesExist = false;
-                } else {
-                  log.debug(`syncBaseline: ✓ Directory ${deviceDir} verified`);
-                }
-              } catch (error: any) {
-                log.error(`syncBaseline: ✗ Error checking directory ${deviceDir}:`, error.message);
-                verificationFailures.push(deviceDir);
-                allDirectoriesExist = false;
-              }
-            }
-
-            if (!allDirectoriesExist) {
-              log.error(`syncBaseline: Cannot proceed with bulk upload - ${verificationFailures.length} directories missing:`, verificationFailures);
-
-              // Try to create the missing directories one more time
-              log.debug(`syncBaseline: Attempting to create missing directories...`);
-              for (const missingDir of verificationFailures) {
-                try {
-                  log.debug(`syncBaseline: Creating missing directory: ${missingDir}`);
-                  await mp.mkdir(missingDir);
-                  tree.addNode(missingDir, true);
-                  log.debug(`syncBaseline: ✓ Successfully created missing directory: ${missingDir}`);
-                } catch (createError: any) {
-                  log.error(`syncBaseline: ✗ Failed to create missing directory ${missingDir}:`, createError.message);
-                }
-              }
-
-              // Verify again after the retry
-              log.debug(`syncBaseline: Re-verifying directories after retry...`);
-              let stillMissing = [];
-              for (const missingDir of verificationFailures) {
-                try {
-                  const exists = await mp.fileExists(missingDir);
-                  if (!exists) {
-                    stillMissing.push(missingDir);
-                  }
-                } catch (error: any) {
-                  log.error(`syncBaseline: Error checking ${missingDir} after retry:`, error.message);
-                  stillMissing.push(missingDir);
-                }
-              }
-
-              if (stillMissing.length > 0) {
-                log.error(`syncBaseline: Still missing ${stillMissing.length} directories after retry:`, stillMissing);
-                throw new Error(`Missing directories after retry: ${stillMissing.join(', ')}`);
-              }
-
-              log.debug(`syncBaseline: ✓ All directories now exist after retry`);
-            }
-
-            log.debug(`syncBaseline: ✓ All directories verified - proceeding with bulk upload`);
-
-            progress.report({ increment: 10, message: "Starting bulk upload..." });
-
-            // Use individual cp commands instead of bulk upload
-            log.debug(`syncBaseline: Using individual cp commands for upload`);
-
-            // Verify all local files exist before building command
-            const validFiles = [];
-            const missingFiles = [];
-            for (const relativePath of files) {
-              const localPath = path.join(syncRoot, relativePath);
-
-              try {
-                await fs.access(localPath);
+                await fs.access(path.join(syncRoot, relativePath));
                 validFiles.push(relativePath);
-                log.debug(`syncBaseline: ✓ Local file exists: ${localPath}`);
-              } catch (error) {
-                log.error(`syncBaseline: ✗ Local file missing: ${localPath}`);
+              } catch {
                 missingFiles.push(relativePath);
               }
             }
-
-            log.debug(`syncBaseline: ${validFiles.length}/${files.length} local files are accessible`);
-
-            // Warn user about missing files
             if (missingFiles.length > 0) {
               log.warn(`syncBaseline: Skipping ${missingFiles.length} missing files:`, missingFiles.slice(0, 5));
-              if (missingFiles.length > 5) {
-                log.warn(`syncBaseline: ... and ${missingFiles.length - 5} more`);
-              }
               vscode.window.showWarningMessage(
                 `Found ${missingFiles.length} files in manifest that don't exist locally. These will be skipped. Consider rebuilding the manifest.`
               );
             }
+            const items = validFiles.map(rel => ({ local: path.join(syncRoot, rel), device: path.posix.join(rootPath, rel) }));
 
-            // Update total for progress reporting
-            const actualTotal = validFiles.length;
+            // Every board folder in one call (not one mpremote process per folder)
+            progress.report({ increment: 5, message: "Creating folders on the board..." });
+            const dirs = await mp.makeFoldersFor(items.map(i => i.device));
+            for (const d of dirs) tree.addNode(d, true);
 
-            log.debug(`syncBaseline: Starting individual uploads for ${actualTotal} files...`);
-
-            let uploaded = 0;
-            let failed = 0;
-
-            for (const relativePath of validFiles) {
-              const localPath = path.join(syncRoot, relativePath);
-              const devicePath = path.posix.join(rootPath, relativePath);
-
-              // Double-check file exists before attempting upload (in case it was deleted during the process)
-              try {
-                await fs.access(localPath);
-              } catch (accessError) {
-                log.error(`syncBaseline: ✗ File no longer exists during individual upload: ${localPath}`);
-                failed++;
-                continue;
+            // Only upload what changed: one hash query for many files, instead of
+            // mpremote checking each file in its own round trip
+            progress.report({ message: `Comparing ${items.length} files with the board...` });
+            let toUpload = items;
+            let force = false;
+            try {
+              const boardSha = await mp.boardHashes(items.map(i => i.device));
+              const changedItems: typeof items = [];
+              for (const i of items) {
+                const sha = createHash("sha256").update(await fs.readFile(i.local)).digest("hex");
+                if (needsUpload(sha, boardSha.get(i.device))) changedItems.push(i);
               }
-
-              try {
-                log.debug(`syncBaseline: Individual upload ${uploaded + 1}/${actualTotal}: ${localPath} -> ${devicePath}`);
-
-                progress.report({
-                  increment: (80 / actualTotal),
-                  message: `Uploading ${relativePath} (${uploaded + 1}/${actualTotal})`
-                });
-
-                // Use cpToDevice which includes directory creation logic
-                log.debug(`syncBaseline: Executing cpToDevice: ${localPath} -> ${devicePath}`);
-
-                // Already inside withAutoSuspend: a nested call would wait for this operation
-                await mp.cpToDevice(localPath, devicePath);
-
-                tree.addNode(devicePath, false); // Add file to tree
-
-                uploaded++;
-                log.debug(`syncBaseline: ✓ Individual upload ${uploaded}/${actualTotal} successful: ${relativePath}`);
-
-              } catch (individualError: any) {
-                failed++;
-                log.error(`syncBaseline: ✗ Individual upload failed for ${relativePath}:`, individualError.message);
-
-                // Continue with next file instead of failing completely
-                // This allows partial success even if some files fail
-              }
+              toUpload = changedItems;
+              force = true;
+            } catch (e: any) {
+              log.warn("Upload all: could not compare hashes, letting mpremote check each file:", e?.message ?? e);
             }
 
-            log.debug(`syncBaseline: Individual uploads completed. ${uploaded} successful, ${failed} failed.`);
-
-            if (failed > 0) {
-              log.warn(`syncBaseline: ${failed} files failed to upload individually`);
+            // Many files per mpremote process
+            let last = 5;
+            const result = await mp.cpManyToDevice(toUpload, (done, total, current) => {
+              const pct = 5 + (total > 0 ? (done / total) * 90 : 90);
+              progress.report({ increment: pct - last, message: current ? `Uploading ${current} (${done + 1}/${total})` : `Uploaded ${done}/${total}` });
+              last = pct;
+            }, force);
+            for (const i of items) tree.addNode(i.device, false);
+            const sameCount = items.length - toUpload.length + result.upToDate;
+            summary = `${toUpload.length - result.upToDate - result.failed.length} uploaded, ${sameCount} already up to date`;
+            log.info(`Upload all: ${summary}, ${result.failed.length} failed`);
+            if (result.failed.length > 0) {
+              for (const f of result.failed) log.error(`Upload all: ${f.file}: ${f.error}`);
+              throw new Error(`${result.failed.length} file(s) failed (${result.failed.slice(0, 3).map(f => f.file).join(", ")}). See "MPY Workbench: Show Log".`);
             }
-
-            progress.report({ increment: 100, message: "All files uploaded successfully" });
+            progress.report({ increment: 100 - last, message: summary });
           });
         });
 
@@ -1054,7 +894,7 @@ export function activate(context: vscode.ExtensionContext) {
         await saveManifest(manifestPath, man);
         log.debug(`syncBaseline: ✓ Manifest saved locally: ${manifestPath}`);
 
-        vscode.window.showInformationMessage("Board: Sync all files (Local → Board) completed");
+        vscode.window.showInformationMessage(`Board: Sync all files (Local → Board) completed${summary ? ` (${summary})` : ""}`);
         // Clear any diff/local-only markers after successful sync-all
         decorations.clear();
         tree.refreshTree();
@@ -1093,21 +933,51 @@ export function activate(context: vscode.ExtensionContext) {
       if (skippedLinks.length > 0) {
         log.info(`Download all: skipped ${skippedLinks.length} file(s) that are symlinks locally:`, skippedLinks);
       }
+      let summary = "";
+      let failure: string | undefined;
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Board: Sync all files (Board → Local)", cancellable: false }, async (progress) => {
-        let done = 0;
-        const total = toDownload.length;
+        const items = toDownload.map(stat => {
+          const rel = toLocalRelative(stat.path, rootPath);
+          return { rel, device: stat.path, local: path.join(syncRoot, ...rel.split("/")) };
+        });
+        // Only copy what changed: hashing on the board is fast, the serial link is not
+        progress.report({ message: `Comparing ${items.length} files with the board...` });
+        const localSha = new Map<string, string>();
+        for (const it of items) {
+          try {
+            localSha.set(it.device, createHash("sha256").update(await fs.readFile(it.local)).digest("hex"));
+          } catch { /* no local copy */ }
+        }
+        let boardSha = new Map<string, string | null | undefined>();
+        const withLocal = items.filter(it => localSha.has(it.device)).map(it => it.device);
         await withAutoSuspend(async () => {
-          for (const stat of toDownload) {
-            const rel = toLocalRelative(stat.path, rootPath);
-            const abs = path.join(syncRoot, ...rel.split("/"));
-            progress.report({ message: `Downloading ${rel} (${++done}/${total})` });
-            await fs.mkdir(path.dirname(abs), { recursive: true });
-            await mp.cpFromDevice(stat.path, abs);
-            tree.addNode(stat.path, false); // Add downloaded file to tree
+          if (withLocal.length > 0) {
+            try {
+              boardSha = await mp.boardHashes(withLocal);
+            } catch (e: any) {
+              log.warn("Download all: could not compare hashes, downloading every file:", e?.message ?? e);
+            }
+          }
+          const changed = items.filter(it => needsDownload(localSha.get(it.device), boardSha.get(it.device)));
+          const same = items.length - changed.length;
+          for (const it of changed) await fs.mkdir(path.dirname(it.local), { recursive: true });
+          const result = await mp.cpManyFromDevice(changed, (done, total) => {
+            progress.report({ message: `Downloading ${Math.min(done + 1, total)}/${total}` });
+          });
+          for (const it of items) tree.addNode(it.device, false);
+          summary = `${changed.length - result.failed.length} downloaded, ${same} already up to date`;
+          log.info(`Download all: ${summary}, ${result.failed.length} failed`);
+          if (result.failed.length > 0) {
+            for (const f of result.failed) log.error(`Download all: ${f.file}: ${f.error}`);
+            failure = `${result.failed.length} file(s) failed (${result.failed.slice(0, 3).map(f => path.basename(f.file)).join(", ")}). See "MPY Workbench: Show Log".`;
           }
         });
       });
-      vscode.window.showInformationMessage("Board: Sync all files (Board → Local) completed");
+      if (failure) {
+        vscode.window.showErrorMessage(`Download all: ${failure}`);
+      } else {
+        vscode.window.showInformationMessage(`Board: Sync all files (Board → Local) completed (${summary})`);
+      }
       // Clear any diff/local-only markers after successful sync-all
       decorations.clear();
       tree.refreshTree();

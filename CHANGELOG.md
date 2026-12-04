@@ -1,6 +1,9 @@
 # Cambios
 
 ## [0.3.9] - 2026-12-04
+### Mejorado
+- **Upload all y Download all mucho más rápidos**: antes abrían uno o dos procesos de mpremote por archivo y por carpeta, y Download all bajaba todo cada vez. Ahora crean todas las carpetas de una vez, comparan los archivos con la placa por su hash y solo copian los que cambiaron, varios por proceso. Medido en una ESP32-S3 con 13 archivos: subir un proyecto nuevo pasó de 12.8 s a 5.6 s; subir o bajar sin cambios, de 11 y 8 s a 1.5 s. Al terminar dice cuántos archivos se copiaron y cuántos ya estaban al día, y si alguno falla lo nombra en lugar de terminar como si nada.
+
 ### Corregido
 - **Renombrar en Board Files no hacía nada**: usaba `mpremote fs mv`, que no existe; mpremote aceptaba la orden, terminaba sin error y el archivo seguía igual, aunque la extensión decía "Renamed". Ahora renombra con `os.rename` en la placa, funciona con archivos y carpetas, avisa si el archivo ya no existe y nunca sobrescribe un archivo que ya tenga el nuevo nombre.
 - **Borrar una carpeta con contenido**: la extensión revisaba si era carpeta con `mpremote fs stat`, que tampoco existe, así que nunca usaba `rm -r` y dependía de un respaldo más lento. Ahora lo revisa con `os.stat` y borra la carpeta con todo su contenido de una vez.

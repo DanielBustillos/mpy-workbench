@@ -4,6 +4,7 @@ import * as path from "node:path";
 import * as fs from "node:fs";
 import { getPythonPath, reportMissingMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
+import { CopyPair, MAX_PATHS_PER_HASH_QUERY, buildCopyBatches, buildHashListCode, buildMakeFoldersCode, chunk, countUpToDate, foldersToCreate, parseHashList } from "./batchTransfer";
 import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, buildRenameCode, buildStatCode, parseBoardFileProbe, parseRenameResult, parseStatResult } from "./boardRun";
 
 function normalizeConnect(c: string): string {
@@ -1689,6 +1690,107 @@ export async function mvOnDevice(src: string, dst: string): Promise<void> {
     // Invalidate cache: the filesystem may have changed
     clearFileTreeCache();
   }
+}
+
+function selectedConnect(): string {
+  const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
+  if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
+  return connect;
+}
+
+/** Creates every folder needed for `devicePaths` (and their parents) in one mpremote call. Returns the folders. */
+export async function makeFoldersFor(devicePaths: string[]): Promise<string[]> {
+  const dirs = foldersToCreate(devicePaths);
+  if (dirs.length === 0) return dirs;
+  const connect = selectedConnect();
+  await runMpremote(["connect", connect, "exec", buildMakeFoldersCode(dirs)], { retryOnFailure: true });
+  clearFileTreeCache();
+  return dirs;
+}
+
+/**
+ * SHA-256 of board files, a few dozen per mpremote call: path → hex hash, null if
+ * missing, undefined if the board cannot hash (or did not answer for that path).
+ */
+export async function boardHashes(devicePaths: string[]): Promise<Map<string, string | null | undefined>> {
+  const result = new Map<string, string | null | undefined>();
+  if (devicePaths.length === 0) return result;
+  const connect = selectedConnect();
+  for (const group of chunk(devicePaths, MAX_PATHS_PER_HASH_QUERY)) {
+    const { stdout } = await runMpremote(["connect", connect, "exec", buildHashListCode(group)], { retryOnFailure: true });
+    for (const [k, v] of parseHashList(stdout)) result.set(k, v);
+  }
+  return result;
+}
+
+export interface BatchCopyResult {
+  /** Files copied (or already the same on the board). */
+  copied: number;
+  /** Uploads mpremote skipped because the board copy was already the same. */
+  upToDate: number;
+  failed: { file: string; error: string }[];
+}
+
+/**
+ * Copies many files in few mpremote processes (`fs cp … + fs cp …`), instead of one
+ * process per file. If a batch fails, its files are copied one by one, so a single
+ * bad file does not stop the rest and the error names it.
+ * `direction` "up": pairs are local → board path; "down": board path → local.
+ */
+async function copyMany(
+  direction: "up" | "down",
+  files: { local: string; device: string }[],
+  onProgress?: (done: number, total: number, current: string) => void,
+  force = false
+): Promise<BatchCopyResult> {
+  const connect = selectedConnect();
+  const toPair = (f: { local: string; device: string }): CopyPair => direction === "up"
+    ? { src: f.local, dst: `:${f.device}` }
+    // Same form as cpFromDevice: board paths without the leading slash
+    : { src: `:${f.device.replace(/^\//, "")}`, dst: f.local };
+  const byPair = new Map<CopyPair, { local: string; device: string }>();
+  const pairs = files.map(f => { const p = toPair(f); byPair.set(p, f); return p; });
+  const result: BatchCopyResult = { copied: 0, upToDate: 0, failed: [] };
+  let done = 0;
+  for (const batch of buildCopyBatches(pairs, undefined, undefined, force)) {
+    const first = byPair.get(batch.pairs[0])!;
+    onProgress?.(done, files.length, direction === "up" ? first.device : first.local);
+    try {
+      const { stdout } = await runMpremote(["connect", connect, ...batch.args], { retryOnFailure: true });
+      result.copied += batch.pairs.length;
+      result.upToDate += countUpToDate(stdout);
+      log.debug(`copyMany(${direction}): batch of ${batch.pairs.length} done`);
+    } catch (batchError: any) {
+      log.warn(`copyMany(${direction}): batch of ${batch.pairs.length} failed, copying one by one:`, batchError?.message ?? batchError);
+      for (const pair of batch.pairs) {
+        const f = byPair.get(pair)!;
+        try {
+          if (direction === "up") await cpToDevice(f.local, f.device);
+          else await cpFromDevice(f.device, f.local);
+          result.copied++;
+        } catch (e: any) {
+          result.failed.push({ file: direction === "up" ? f.device : f.local, error: String(e?.message ?? e) });
+        }
+      }
+    }
+    done += batch.pairs.length;
+  }
+  onProgress?.(done, files.length, "");
+  if (direction === "up") clearFileTreeCache();
+  return result;
+}
+
+/**
+ * Uploads many files in batches. Board folders must already exist (see makeFoldersFor).
+ * `force`: copy without mpremote's per-file "up to date" check, for files already known to differ.
+ */
+export function cpManyToDevice(files: { local: string; device: string }[], onProgress?: (done: number, total: number, current: string) => void, force = false): Promise<BatchCopyResult> {
+  return copyMany("up", files, onProgress, force);
+}
+
+/** Downloads many files in batches. Local folders must already exist. */
+export function cpManyFromDevice(files: { local: string; device: string }[], onProgress?: (done: number, total: number, current: string) => void): Promise<BatchCopyResult> {
+  return copyMany("down", files, onProgress);
 }
 
 // Cleanup function for extension deactivation
