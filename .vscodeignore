@@ -26,3 +26,6 @@ docs/**
 # Claude Code plugin (its own package)
 plugin/**
 .claude-plugin/**
+
+# Website (GitHub Pages)
+site/**
