@@ -24,6 +24,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Claude Code plugin tests (no board needed)
+        run: python -m unittest discover -s plugin/tests -v
 
   package:
     name: Package
