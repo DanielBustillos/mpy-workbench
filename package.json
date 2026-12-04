@@ -113,11 +113,6 @@
         "icon": "$(refresh)"
       },
       {
-        "command": "mpyWorkbench.initializeWorkspace",
-        "title": "Initialize Workspace",
-        "category": "MPY Workbench"
-      },
-      {
         "command": "mpyWorkbench.openFile",
         "title": "Open File from board",
         "category": "MPY Workbench"
@@ -371,25 +366,19 @@
         "icon": "$(circuit-board)"
       },
       {
-        "command": "mpyWorkbench.autoSyncTurnOff",
-        "title": "Auto-sync on save is on (click to turn off)",
-        "category": "MPY Workbench",
-        "icon": "$(sync)"
-      },
-      {
-        "command": "mpyWorkbench.autoSyncTurnOn",
-        "title": "Auto-sync on save is off (click to turn on)",
-        "category": "MPY Workbench",
-        "icon": "$(sync-ignored)"
-      },
-      {
-        "command": "mpyWorkbench.deinitializeWorkspace",
-        "title": "De-initialize Workspace…",
+        "command": "mpyWorkbench.installMpremote",
+        "title": "Install mpremote",
         "category": "MPY Workbench"
       },
       {
-        "command": "mpyWorkbench.installMpremote",
-        "title": "Install mpremote",
+        "command": "mpyWorkbench.editMpyIgnore",
+        "title": "Edit .mpyignore (files not uploaded)",
+        "category": "MPY Workbench",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "mpyWorkbench.removeWorkspaceFiles",
+        "title": "Remove .mpy-workbench Folder from This Project",
         "category": "MPY Workbench"
       }
     ],
@@ -404,26 +393,6 @@
           "command": "mpyWorkbench.stop",
           "when": "view == mpyWorkbenchFsView && mpyWorkbench.hasPort && (mpyWorkbench.running || !config.mpyWorkbench.boardLink)",
           "group": "navigation@1"
-        },
-        {
-          "command": "mpyWorkbench.autoSyncTurnOff",
-          "when": "view == mpyWorkbenchFsView && mpyWorkbench.initialized && mpyWorkbench.autoSync",
-          "group": "navigation@2"
-        },
-        {
-          "command": "mpyWorkbench.autoSyncTurnOn",
-          "when": "view == mpyWorkbenchFsView && mpyWorkbench.initialized && !mpyWorkbench.autoSync",
-          "group": "navigation@2"
-        },
-        {
-          "command": "mpyWorkbench.syncBaseline",
-          "when": "view == mpyWorkbenchFsView",
-          "group": "navigation@3"
-        },
-        {
-          "command": "mpyWorkbench.syncBaselineFromBoard",
-          "when": "view == mpyWorkbenchFsView",
-          "group": "navigation@4"
         },
         {
           "command": "mpyWorkbench.refresh",
@@ -577,18 +546,6 @@
           "when": "false"
         },
         {
-          "command": "mpyWorkbench.autoSyncTurnOff",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.autoSyncTurnOn",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.deinitializeWorkspace",
-          "when": "false"
-        },
-        {
           "command": "mpyWorkbench.runFromView",
           "when": "false"
         },
@@ -632,7 +589,7 @@
         },
         {
           "command": "mpyWorkbench.toggleWorkspaceAutoSync",
-          "when": "mpyWorkbench.initialized",
+          "when": "workspaceFolderCount != 0",
           "group": "1_sync@2"
         },
         {
@@ -652,18 +609,13 @@
           "group": "3_view@0"
         },
         {
-          "command": "mpyWorkbench.initializeWorkspace",
-          "when": "!mpyWorkbench.initialized",
+          "command": "mpyWorkbench.editMpyIgnore",
+          "when": "workspaceFolderCount != 0",
           "group": "4_setup@0"
         },
         {
           "command": "mpyWorkbench.deleteAllBoard",
           "group": "9_danger@0"
-        },
-        {
-          "command": "mpyWorkbench.deinitializeWorkspace",
-          "when": "mpyWorkbench.initialized",
-          "group": "9_danger@1"
         }
       ],
       "editor/title": [
@@ -701,7 +653,7 @@
         "mpyWorkbench.autoSyncOnSave": {
           "type": "boolean",
           "default": false,
-          "description": "Auto-sync on save: when enabled, saving a local file also uploads it to the board; when disabled, only saves locally. Per-workspace override available in .mpy-workbench/config.json."
+          "description": "Upload files to the board when you save them, in folders where you have not switched it yourself. Off by default, so opening another project never uploads anything. Each folder remembers its own choice (switch it from the Files view title or the board item in the status bar)."
         },
         "mpyWorkbench.connect": {
           "type": "string",
@@ -837,14 +789,14 @@
             ]
           },
           {
-            "id": "init",
-            "title": "Initialize the workspace",
-            "description": "Set up the folder so MPY Workbench can keep it in sync with the board.\n[Initialize Workspace](command:mpyWorkbench.initializeWorkspace)",
+            "id": "autosync",
+            "title": "Upload on save (optional)",
+            "description": "Turn on auto-sync in this folder and every file you save is copied to the board. It is off in each folder until you turn it on.\n[Turn on auto-sync](command:mpyWorkbench.toggleWorkspaceAutoSync)",
             "media": {
               "markdown": "media/walkthrough/init.md"
             },
             "completionEvents": [
-              "onContext:mpyWorkbench.initialized"
+              "onContext:mpyWorkbench.autoSync"
             ]
           },
           {

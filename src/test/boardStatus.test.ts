@@ -6,7 +6,7 @@ const base: BoardState = {
   port: "/dev/cu.usbmodem101",
   mode: "idle",
   linkEnabled: true,
-  initialized: true,
+  hasFolder: true,
   autoSync: true,
   sync: { state: "ok", dots: "●○", detail: "Last upload: main.py ✓" },
   busy: 0,
@@ -39,7 +39,7 @@ test("running, REPL, busy and auto-sync off", () => {
   assert.match(boardStatusView({ ...base, mode: "repl" }).text, /REPL/);
   assert.match(boardStatusView({ ...base, busy: 2 }).text, /^\$\(sync~spin\)/);
   assert.match(boardStatusView({ ...base, autoSync: false }).text, /\$\(sync-ignored\)$/);
-  assert.doesNotMatch(boardStatusView({ ...base, initialized: false }).text, /sync/);
+  assert.doesNotMatch(boardStatusView({ ...base, hasFolder: false }).text, /sync/);
 });
 
 test("sync tones follow the indicator", () => {
@@ -59,9 +59,9 @@ test("menu: Stop only while running, Cancel only while busy, Release only with a
   assert.ok(!commands({ ...base, linkEnabled: false }).includes("mpyWorkbench.releasePort"));
 });
 
-test("menu: initialize instead of auto-sync in a new folder; pending files", () => {
-  assert.ok(commands({ ...base, initialized: false }).includes("mpyWorkbench.initializeWorkspace"));
-  assert.ok(!commands({ ...base, initialized: false }).includes("mpyWorkbench.toggleWorkspaceAutoSync"));
+test("menu: Open Folder instead of auto-sync without a folder; pending files", () => {
+  assert.ok(commands({ ...base, hasFolder: false }).includes("workbench.action.files.openFolder"));
+  assert.ok(!commands({ ...base, hasFolder: false }).includes("mpyWorkbench.toggleWorkspaceAutoSync"));
   assert.ok(commands({ ...base, pending: 3 }).includes("mpyWorkbench.uploadPending"));
   const toggle = boardMenuItems({ ...base, autoSync: false }).find(i => "command" in i && i.command === "mpyWorkbench.toggleWorkspaceAutoSync") as MenuEntry;
   assert.match(toggle.label, /on$/);

@@ -67,7 +67,7 @@ Two other VS Code extensions work with MicroPython boards. Both are good at thin
    pip install -U mpremote
    ```
 2. **Plug in your board** and pick its serial port: click **MPY: Select board** in the status bar, or the **Select port** row in **Files**.
-3. **Open your project folder** and click the **Initialize Workspace** row at the top of **Files** (or accept when asked). This creates a small `.mpy-workbench/` folder.
+3. **Open your project folder.** There is no setup step and nothing is written to your project.
 4. **Open a `.py` file and press `F5`.** 🎉
 
 Prefer a guided tour? Run **`MPY Workbench: Get Started`**. It walks you through each step and checks them off on its own.
@@ -122,12 +122,12 @@ The **Files** view shows your project's files and the board's in one tree. Each 
 - Folders take the color of what needs attention inside them.
 - Hover a file for its buttons: **Compare with Board** (side-by-side diff), **Upload**, **Download**, or **Delete from Board** for files that are only there. Right-click for new files and folders, rename and delete.
 - Marks follow you as you work: a save turns the file to `↑`, and back to `✓` as soon as the upload finishes.
-- Rows at the top show what's missing, with a button: **Install mpremote** / **Choose Python** when mpremote isn't found, **Select port**, **Initialize Workspace**, and **Upload all files** when the board is empty.
+- Rows at the top show what's missing, with a button: **Install mpremote** / **Choose Python** when mpremote isn't found, **Select port**, and **Upload all files** when the board is empty.
 - **When you connect**, the extension compares your project with the board. With auto-sync on, what you saved while the board was away is uploaded; anything else is offered in one notification (*Upload* or *Show Files*). Files that differ are never overwritten by themselves.
 
 ### Sync
 
-The **Files** view title has buttons for Run file / Stop, auto-sync (the sync icon is crossed out when it's off; click to switch), Upload all, Download all, Refresh and Select port. Its **☰** menu has the rest: New file/folder, Open REPL, Soft Reset, Interrupt, Initialize Workspace, and, apart at the end, Clear Device Files and De-initialize Workspace.
+The **Sync utilities** view has auto-sync on save (on or off for this folder), Upload all, Download all and Clear Device Files. The **Files** view title has Run file / Stop, Refresh and Select port, and its **☰** menu has the rest: New file/folder, Open REPL, Soft Reset, Interrupt, Edit .mpyignore, and, apart at the end, Clear Device Files.
 
 - **Upload all files (Local → Board)**: uploads every file not listed in `.mpyignore` that differs from the board copy.
 - **Download all files (Board → Local)**: copies the board files that differ to your project, overwriting local copies.
@@ -158,7 +158,7 @@ Settings live under **MPY Workbench** in VS Code settings. The most useful ones:
 | Setting | Default | What it does |
 |---|---|---|
 | `mpyWorkbench.connect` | `auto` | Serial port (`auto`, `/dev/ttyUSB0`, `COM3`…) |
-| `mpyWorkbench.autoSyncOnSave` | `false` | Global default for auto-sync. Each project can override it from the board menu in the status bar |
+| `mpyWorkbench.autoSyncOnSave` | `false` | Auto-sync in folders where you have not switched it. Keep it off so opening another project never uploads; switch it per folder in Sync utilities or the board menu |
 | `mpyWorkbench.localRoot` | `""` | Sync only a subfolder (e.g. `device`) with the board root |
 | `mpyWorkbench.rootPath` | `/` | Board folder shown and synced |
 | `mpyWorkbench.autoStopBeforeBoardAction` | `false` | Stop a running program (Ctrl-C) before uploads, sync, Run file, Stop and Soft Reset |
@@ -170,7 +170,7 @@ Settings live under **MPY Workbench** in VS Code settings. The most useful ones:
 <details>
 <summary><b>Project files, subfolders and symlinks</b></summary>
 
-- Per-project settings and the sync manifest live in `.mpy-workbench/` (`config.json`, `esp32sync.json`). Ignore patterns go in `.mpyignore`.
+- Nothing is written to your project unless you choose **Edit .mpyignore**, which creates `.mpy-workbench/.mpyignore` (files never uploaded). Auto-sync on save is remembered per folder by VS Code, and is off in every folder until you turn it on there, so opening another project never uploads anything. `.mpy-workbench/config.json` from older versions is still read; **Remove .mpy-workbench Folder from This Project** (Command Palette) deletes the folder.
 - With `mpyWorkbench.localRoot` set to `device`, only that folder is mirrored to the board. Docs, tests and tooling stay local, and `.mpyignore` patterns are relative to that folder.
 - Symlinked files and folders are uploaded as real files, so you can link shared libraries into your project. **Download all** never writes through a local symlink, so the originals stay untouched.
 

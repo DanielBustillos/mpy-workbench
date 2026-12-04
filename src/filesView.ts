@@ -37,12 +37,11 @@ export interface FileNode {
 }
 
 /** Rows shown above the files when something has to be set up first. */
-export type NoticeKind = "selectPort" | "installMpremote" | "choosePython" | "initialize" | "uploadAll";
+export type NoticeKind = "selectPort" | "installMpremote" | "choosePython" | "uploadAll";
 const NOTICES: Record<NoticeKind, { label: string; description: string; tooltip: string; icon: string; color?: string; command: string }> = {
   installMpremote: { label: "Install mpremote", description: "needed to talk to the board", tooltip: "mpremote was not found in the Python in use. Click to install it with pip.", icon: "warning", color: "list.warningForeground", command: "mpyWorkbench.installMpremote" },
   choosePython: { label: "Choose Python", description: "one that has mpremote", tooltip: "Pick another Python interpreter", icon: "symbol-namespace", command: "mpyWorkbench.selectPython" },
   selectPort: { label: "Select port", description: "to compare with the board", tooltip: "Choose the board's serial port", icon: "plug", command: "mpyWorkbench.pickPort" },
-  initialize: { label: "Initialize Workspace", description: "to sync this folder with the board", tooltip: "Creates .mpy-workbench (sync state and .mpyignore) so saving can upload to the board", icon: "folder-opened", command: "mpyWorkbench.initializeWorkspace" },
   uploadAll: { label: "Upload all files", description: "the board is empty", tooltip: "Copy this project to the board", icon: "cloud-upload", command: "mpyWorkbench.syncBaseline" },
 };
 
@@ -181,8 +180,7 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
       const kinds: NoticeKind[] = [];
       if (this.setup.mpremoteReady === false) kinds.push("installMpremote", "choosePython");
       if (!selectedPort()) kinds.push("selectPort");
-      if (this.setup.initialized === false) kinds.push("initialize");
-      else if (selectedPort() && this.board && this.board.size === 0 && this.local.size > 0) kinds.push("uploadAll");
+      if (selectedPort() && this.board && this.board.size === 0 && this.local.size > 0) kinds.push("uploadAll");
       nodes.unshift(...kinds.map(k => ({ kind: "file" as const, name: NOTICES[k].label, path: "", fsPath: "", relPath: "", rel: "", state: "unknown" as FileState, onBoard: false, onLocal: false, notice: k })));
     }
     return nodes;
@@ -438,10 +436,10 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
     this.onRootStatus?.(message);
   }
 
-  private setup: { mpremoteReady?: boolean; initialized?: boolean } = {};
+  private setup: { mpremoteReady?: boolean } = {};
   /** What is set up (from the extension): decides which notice rows are shown. */
-  setSetupState(state: { mpremoteReady: boolean; initialized: boolean }): void {
-    if (state.mpremoteReady === this.setup.mpremoteReady && state.initialized === this.setup.initialized) return;
+  setSetupState(state: { mpremoteReady: boolean }): void {
+    if (state.mpremoteReady === this.setup.mpremoteReady) return;
     this.setup = state;
     this.changed.fire();
   }

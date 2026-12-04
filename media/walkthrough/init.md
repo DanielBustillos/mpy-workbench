@@ -1,8 +1,7 @@
-# Initialize the workspace
+# Upload on save (optional)
 
-**Initialize Workspace** creates a small `.mpy-workbench` folder with:
+With **auto-sync on save**, every file you save in this folder is copied to the board, and a program started with **Run file** restarts with the new code.
 
-- a list of files to ignore (like `.gitignore`), and
-- a record of what was synced, so only changed files get uploaded.
-
-Optional: turn on **auto-sync on save** with the sync button in the **Files** title (or the board item in the status bar) so every saved file is copied to the board.
+- It is **off in every folder** until you turn it on there, so opening another project never uploads anything.
+- Switch it in **Sync utilities** or from the board item in the status bar. VS Code remembers the choice for this folder; nothing is written to your project.
+- Files that should never go to the board can be listed with **Edit .mpyignore** in the Files ☰ menu.

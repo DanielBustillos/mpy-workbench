@@ -19,8 +19,8 @@ export interface BoardState {
   mode: BoardMode;
   /** True when the persistent board link is used (mpyWorkbench.boardLink). */
   linkEnabled: boolean;
-  /** The workspace has .mpy-workbench (auto-sync can be used). */
-  initialized: boolean;
+  /** A folder is open (auto-sync can be used). */
+  hasFolder: boolean;
   autoSync: boolean;
   sync: SyncIndicatorView;
   /** Operations with the board waiting or in progress. */
@@ -58,7 +58,7 @@ export function boardStatusView(s: BoardState): BoardStatusView {
   if (s.busy > 0) lines.push(s.busy === 1 ? "1 operation in progress." : `${s.busy} operations in progress.`);
 
   let tone: Tone = "normal";
-  if (s.initialized) {
+  if (s.hasFolder) {
     if (s.autoSync) {
       parts.push(s.sync.dots);
       lines.push(`Auto-sync on save: on. ${s.sync.detail}`);
@@ -98,12 +98,12 @@ export function boardMenuItems(s: BoardState): MenuItem[] {
   items.push({ label: "$(debug-restart) Soft Reset", command: "mpyWorkbench.softReset" });
 
   items.push({ separator: "Sync" });
-  if (s.initialized) {
+  if (s.hasFolder) {
     items.push(s.autoSync
       ? { label: "$(sync-ignored) Turn auto-sync off", description: "saving won't upload", command: "mpyWorkbench.toggleWorkspaceAutoSync" }
       : { label: "$(sync) Turn auto-sync on", description: "upload on save", command: "mpyWorkbench.toggleWorkspaceAutoSync" });
   } else {
-    items.push({ label: "$(folder-opened) Initialize Workspace", description: "to sync this folder with the board", command: "mpyWorkbench.initializeWorkspace" });
+    items.push({ label: "$(folder-opened) Open Folder", description: "to sync a project with the board", command: "workbench.action.files.openFolder" });
   }
   if (s.pending > 0) items.push({ label: "$(cloud-upload) Upload pending files", description: `${s.pending}`, command: "mpyWorkbench.uploadPending" });
   if (s.busy > 0) items.push({ label: "$(stop-circle) Cancel all tasks", description: `${s.busy} in progress`, command: "mpyWorkbench.cancelAllTasks" });
