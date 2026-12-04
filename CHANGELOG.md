@@ -1,5 +1,9 @@
 # Cambios
 
+## [Sin publicar]
+### Cambiado
+- README: sin la tabla de comparación; "Get started" son 5 pasos cortos que terminan en prender el auto-sync, para que cada guardado actualice la placa solo.
+
 ## [0.4.3] - 2026-12-04
 ### Cambiado
 - La ficha del Marketplace, el README, la guía y el recorrido de inicio hablan de **▶ Run file** y **■ Stop** (los botones de arriba del editor) en lugar de F5 y Cmd+F2; los atajos quedan mencionados como opción.
