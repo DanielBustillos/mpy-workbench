@@ -1,0 +1,3 @@
+[console_scripts]
+mpy-workbench = mpywb.cli:main
+mpywb = mpywb.cli:main
