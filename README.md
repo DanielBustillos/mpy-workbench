@@ -135,7 +135,7 @@ The **Files** view title has buttons for Run file / Stop, auto-sync (the sync ic
 Both compare files by hash first and only transfer what changed, so a second sync takes a second or two. Text files of 4 KB or more are sent compressed when the board's firmware has the `deflate` module (MicroPython 1.21+), about 2 to 2.5 times faster. Binary files (images, `.mpy`) are sent as base64, about twice as fast as before, on any firmware.
 - **Clear Device Files**: deletes every file on the device.
 
-The old **Board Actions** and **Sync utilities** views are hidden; turn them back on with `mpyWorkbench.showActionViews`.
+The same actions are in the **Sync utilities** view. The old **Board Actions** view is hidden; turn it back on with `mpyWorkbench.showActionViews`.
 
 ### One terminal, one open connection
 
