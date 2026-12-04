@@ -65,7 +65,7 @@ export function planDeltaUpload(
   oldBuf: Buffer,
   newBuf: Buffer,
   devicePath: string,
-  opts: { minBytes?: number; maxShare?: number; maxCode?: number } = {}
+  opts: { minBytes?: number; maxShare?: number; maxCode?: number; deflate?: boolean } = {}
 ): DeltaPlan | null {
   const minBytes = opts.minBytes ?? MIN_DELTA_BYTES;
   const maxShare = opts.maxShare ?? MAX_DELTA_SHARE;
@@ -74,8 +74,12 @@ export function planDeltaUpload(
   const hunk = computeHunk(oldBuf, newBuf);
   if (hunk.insert.length > newBuf.length * maxShare) return null;
 
-  const compress = hunk.insert.length >= COMPRESS_INSERT_BYTES;
-  const payload = compress ? deflateSync(hunk.insert, { level: 9 }) : hunk.insert;
+  // Compress the new bytes when the board can unpack them and it makes them smaller
+  // (binary data does not compress)
+  const packed = opts.deflate !== false && hunk.insert.length >= COMPRESS_INSERT_BYTES
+    ? deflateSync(hunk.insert, { level: 9 }) : undefined;
+  const compress = !!packed && packed.length < hunk.insert.length * 0.9;
+  const payload = compress ? packed! : hunk.insert;
   const tmp = devicePath + ".d~";
   const code = [
     "import os, hashlib, binascii",

@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import { getPythonPath, reportMissingMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
 import { MIN_DELTA_BYTES, checkDeltaResult, planDeltaUpload } from "./deltaUpload";
-import { MIN_COMPRESS_BYTES, checkCompressedUpload, isMissingDeflate, planCompressedUpload } from "./compressedUpload";
+import { MIN_COMPRESS_BYTES, MIN_BASE64_BYTES, sendsFasterAsBase64, checkCompressedUpload, isMissingDeflate, planCompressedUpload } from "./compressedUpload";
 import { CopyPair, MAX_PATHS_PER_HASH_QUERY, buildCopyBatches, buildHashListCode, buildMakeFoldersCode, chunk, countUpToDate, foldersToCreate, parseHashList } from "./batchTransfer";
 import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, buildRenameCode, buildStatCode, parseBoardFileProbe, parseRenameResult, parseStatResult } from "./boardRun";
 
@@ -968,7 +968,7 @@ async function tryDeltaUpload(connect: string, localPath: string, devicePath: st
   if (!base) return false;
   let data: Buffer;
   try { data = await fs.promises.readFile(localPath); } catch { return false; }
-  const plan = planDeltaUpload(base, data, devicePath);
+  const plan = planDeltaUpload(base, data, devicePath, { deflate: !noDeflatePorts.has(connect) });
   if (!plan) return false;
   const started = Date.now();
   try {
@@ -997,14 +997,15 @@ const noDeflatePorts = new Set<string>();
  * failed, so the caller copies the file with `fs cp` as before.
  */
 async function tryCompressedUpload(connect: string, localPath: string, devicePath: string): Promise<boolean> {
-  if (noDeflatePorts.has(connect) || devicePath === "/") return false;
+  if (devicePath === "/") return false;
   let plan;
   let data: Buffer;
   try {
     const st = await fs.promises.stat(localPath);
     if (!st.isFile() || st.size < 1024) return false;
     data = await fs.promises.readFile(localPath);
-    plan = planCompressedUpload(data, devicePath);
+    // Boards without deflate still take binary files as base64
+    plan = planCompressedUpload(data, devicePath, { deflate: !noDeflatePorts.has(connect) });
   } catch {
     return false;
   }
@@ -1017,11 +1018,13 @@ async function tryCompressedUpload(connect: string, localPath: string, devicePat
     }
     checkCompressedUpload(stdout, plan);
     if (data.length >= MIN_DELTA_BYTES) boardContent.set(devicePath, data);
-    log.info(`Uploaded ${devicePath} compressed: ${plan.originalBytes} → ${plan.compressedBytes} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    log.info(plan.mode === "deflate"
+      ? `Uploaded ${devicePath} compressed: ${plan.originalBytes} → ${plan.compressedBytes} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s`
+      : `Uploaded ${devicePath} as base64 (${plan.originalBytes} bytes) in ${((Date.now() - started) / 1000).toFixed(1)} s`);
     return true;
   } catch (error: any) {
     const msg = String(error?.message ?? error);
-    if (isMissingDeflate(msg)) {
+    if (plan.mode === "deflate" && isMissingDeflate(msg)) {
       noDeflatePorts.add(connect);
       log.info(`The board on ${connect} has no deflate module: uploads will not be compressed`);
     } else {
@@ -1829,14 +1832,19 @@ async function copyMany(
     : { src: `:${f.device.replace(/^\//, "")}`, dst: f.local };
   const result: BatchCopyResult = { copied: 0, upToDate: 0, failed: [] };
   let done = 0;
-  // Uploads: large files go one by one through cpToDevice, which sends them compressed
+  // Uploads: large files and binaries go one by one through cpToDevice, which sends
+  // them compressed or as base64 (fs cp sends most binary bytes as 4 characters)
   if (direction === "up") {
     const small: typeof files = [];
     const large: typeof files = [];
     for (const f of files) {
       let size = 0;
-      try { size = (await fs.promises.stat(f.local)).size; } catch { /* reported by the copy */ }
-      (size < MIN_COMPRESS_BYTES ? small : large).push(f);
+      let binary = false;
+      try {
+        size = (await fs.promises.stat(f.local)).size;
+        if (size >= MIN_BASE64_BYTES && size < MIN_COMPRESS_BYTES) binary = sendsFasterAsBase64(await fs.promises.readFile(f.local));
+      } catch { /* reported by the copy */ }
+      (size < MIN_COMPRESS_BYTES && !binary ? small : large).push(f);
     }
     for (const f of large) {
       onProgress?.(done, files.length, f.device);
