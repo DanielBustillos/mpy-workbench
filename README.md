@@ -93,14 +93,17 @@ Prefer a guided tour? Run **`MPY Workbench: Get Started`**. It walks you through
   <img src="https://github.com/DanielBustillos/mpy-workbench/blob/main/assets/sync%20new%20files.gif?raw=true" alt="Saving files uploads them to the board" width="820">
 </p>
 
-Turn it on by clicking **MPY: AutoSync** in the status bar. Two dots next to it show what happened to your last save:
+The board item in the status bar (for example `usbmodem101 ●○`) shows the port, what the board is doing (`▶ running`, `REPL`, a spinner while an operation is in progress) and how auto-sync is going. Click it for a menu with Run file, Stop, Open REPL, Soft Reset, turning auto-sync on or off, the serial port and more. Two dots in it show what happened to your last save:
 
 | Status bar | Meaning |
 |---|---|
-| `○○ AutoSync ON` | Nothing uploaded yet in this session |
-| `●● AutoSync ON` (yellow) | Uploading… |
+| `○○` | Auto-sync on, nothing uploaded yet in this session |
+| `●●` (yellow) | Uploading… |
 | `●○` → `○●` | Uploaded ✓ The filled dot switches sides on every successful save |
-| `●● AutoSync ON` (red) | Upload failed. Hover for the reason; the file is kept as pending |
+| `●●` (red) | Upload failed. Hover for the reason; the file is kept as pending |
+| crossed-out sync icon | Auto-sync is off |
+
+With a port selected, Python files also get **▶ Run file** and **■ Stop** buttons at the top right of the editor.
 
 **Changes saved while the board is busy** (for example while a program started with **Run file** holds the port) are never lost. They show up as **MPY: N pending** and are uploaded before the next **Run file**, after **Stop**, or when you click the item.
 
@@ -155,7 +158,7 @@ Settings live under **MPY Workbench** in VS Code settings. The most useful ones:
 | Setting | Default | What it does |
 |---|---|---|
 | `mpyWorkbench.connect` | `auto` | Serial port (`auto`, `/dev/ttyUSB0`, `COM3`…) |
-| `mpyWorkbench.autoSyncOnSave` | `false` | Global default for auto-sync. Each project can override it from the status bar |
+| `mpyWorkbench.autoSyncOnSave` | `false` | Global default for auto-sync. Each project can override it from the board menu in the status bar |
 | `mpyWorkbench.localRoot` | `""` | Sync only a subfolder (e.g. `device`) with the board root |
 | `mpyWorkbench.rootPath` | `/` | Board folder shown and synced |
 | `mpyWorkbench.autoStopBeforeBoardAction` | `false` | Stop a running program (Ctrl-C) before uploads, sync, Run file, Stop and Soft Reset |

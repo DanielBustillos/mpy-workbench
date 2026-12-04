@@ -42,6 +42,7 @@ import { initBoardTerminal } from "./boardTerminal";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
 import { SyncIndicator, shortError, uploadFailureMessage } from "./syncIndicator";
+import { BoardMode, BoardState, boardMenuItems, boardStatusView } from "./boardStatus";
 import { needsDownload, needsUpload } from "./batchTransfer";
 import { MIN_COMPRESS_BYTES } from "./compressedUpload";
 import { countSuccess, readReviewState, shouldAskForReview, afterReviewAnswer, REVIEW_URL } from "./reviewPrompt";
@@ -319,22 +320,25 @@ export function activate(context: vscode.ExtensionContext) {
 
   let lastLocalOnlyNotice = 0;
 
-  // Status bar item to show workspace auto-sync state
-  const autoSyncStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  autoSyncStatus.command = 'mpyWorkbench.toggleWorkspaceAutoSync';
-  autoSyncStatus.tooltip = 'Toggle workspace Auto-Sync on Save';
-  context.subscriptions.push(autoSyncStatus);
+  // One status bar item for the board: port, what it is doing and how auto-sync went.
+  // Clicking it opens a menu with the usual next actions (boardStatus.ts).
+  const boardStatus = vscode.window.createStatusBarItem("mpyWorkbench.board", vscode.StatusBarAlignment.Right, 100);
+  boardStatus.name = "MPY Workbench Board";
+  boardStatus.command = "mpyWorkbench.boardMenu";
+  context.subscriptions.push(boardStatus);
   // Two dots that show whether the last save reached the board (#41)
   const syncIndicator = new SyncIndicator();
   context.subscriptions.push(syncIndicator.onDidChange(() => { void refreshAutoSyncStatus(); }));
-
-  // Status bar item for canceling all tasks
-  const cancelTasksStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
-  cancelTasksStatus.command = 'mpyWorkbench.cancelAllTasks';
-  cancelTasksStatus.tooltip = 'Cancel all running tasks';
-  cancelTasksStatus.text = 'MPY: Cancel';
-  cancelTasksStatus.color = new vscode.ThemeColor('statusBarItem.warningForeground');
-  context.subscriptions.push(cancelTasksStatus);
+  // Operations with the board waiting or running (withAutoSuspend): shown as a spinner
+  let opsInFlight = 0;
+  // Follow what the board link is doing (idle, running a program, REPL)
+  const followLink = (l: { onMode(cb: (m: string) => void): { dispose(): void } }) => {
+    context.subscriptions.push(l.onMode(() => { void refreshAutoSyncStatus(); }));
+    void refreshAutoSyncStatus();
+  };
+  context.subscriptions.push(mp.onBoardLinkCreated(l => followLink(l)));
+  const openLink = mp.currentBoardLink();
+  if (openLink) followLink(openLink);
 
   // Files whose auto-upload failed (usually because a running program holds the
   // port). They are uploaded before the next "Run file", after "Stop", or with
@@ -401,6 +405,7 @@ export function activate(context: vscode.ExtensionContext) {
     pendingStatus.show();
   };
   context.subscriptions.push(pending.onDidChange(refreshPendingStatus));
+  context.subscriptions.push(pending.onDidChange(() => { void refreshAutoSyncStatus(); }));
   refreshPendingStatus();
 
   /** Upload pending files. `manual` reports failures; automatic flushes stay quiet about them. */
@@ -437,41 +442,50 @@ export function activate(context: vscode.ExtensionContext) {
     }
   }
 
+  /** Current state shown by the board item and its menu. */
+  async function currentBoardState(): Promise<BoardState> {
+    const connect = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto");
+    const port = connect && connect !== "auto" ? connect.replace(/^serial:\/\//, "") : undefined;
+    const ws = vscode.workspace.workspaceFolders?.[0];
+    const initialized = !!ws && await isLocalSyncInitialized();
+    const autoSync = initialized && !!ws && await workspaceAutoSyncEnabled(ws.uri.fsPath);
+    const linkEnabled = mp.boardLinkEnabled();
+    const link = mp.currentBoardLink();
+    const mode: BoardMode = linkEnabled && link && link.port === port ? link.mode : undefined;
+    return { port, mode, linkEnabled, initialized, autoSync, sync: syncIndicator.view(), busy: opsInFlight, pending: pending.size };
+  }
+
   async function refreshAutoSyncStatus() {
     try {
-      const ws = vscode.workspace.workspaceFolders?.[0];
-      if (!ws) {
-        autoSyncStatus.hide();
-        cancelTasksStatus.hide();
-        return;
-      }
-      if (!(await isLocalSyncInitialized())) {
-        autoSyncStatus.hide();
-        cancelTasksStatus.hide();
-        return;
-      }
-      const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath);
-      if (enabled) {
-        const v = syncIndicator.view();
-        autoSyncStatus.text = `${v.dots} MPY: AutoSync ON`;
-        autoSyncStatus.tooltip = `${v.detail}\nClick to turn Auto-Sync on Save off.`;
-        autoSyncStatus.color = v.state === 'syncing' ? new vscode.ThemeColor('charts.yellow')
-          : v.state === 'error' ? new vscode.ThemeColor('statusBarItem.errorForeground') : undefined;
-        autoSyncStatus.backgroundColor = v.state === 'error' ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
-      } else {
-        syncIndicator.reset();
-        autoSyncStatus.text = 'MPY: AutoSync OFF';
-        autoSyncStatus.tooltip = 'Click to turn Auto-Sync on Save on.';
-        autoSyncStatus.color = new vscode.ThemeColor('statusBarItem.warningForeground');
-        autoSyncStatus.backgroundColor = undefined;
-      }
-      autoSyncStatus.show();
-      cancelTasksStatus.show();
+      const st = await currentBoardState();
+      if (!st.autoSync) syncIndicator.reset();
+      const v = boardStatusView(st);
+      boardStatus.text = v.text;
+      boardStatus.tooltip = v.tooltip;
+      boardStatus.color = v.tone === "syncing" ? new vscode.ThemeColor("charts.yellow")
+        : v.tone === "error" ? new vscode.ThemeColor("statusBarItem.errorForeground")
+        : v.tone === "warning" ? new vscode.ThemeColor("statusBarItem.warningForeground") : undefined;
+      boardStatus.backgroundColor = v.tone === "error" ? new vscode.ThemeColor("statusBarItem.errorBackground")
+        : v.tone === "warning" ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
+      boardStatus.show();
+      void vscode.commands.executeCommand("setContext", "mpyWorkbench.running", st.mode === "run");
     } catch (e) {
-      autoSyncStatus.hide();
-      cancelTasksStatus.hide();
+      log.warn("Board status refresh failed:", e);
     }
   }
+
+  context.subscriptions.push(vscode.commands.registerCommand("mpyWorkbench.boardMenu", async () => {
+    const items = boardMenuItems(await currentBoardState());
+    type Pick = vscode.QuickPickItem & { command?: string };
+    const picks: Pick[] = items.map(i => "separator" in i
+      ? { label: i.separator, kind: vscode.QuickPickItemKind.Separator }
+      : { label: i.label, description: i.description, command: i.command });
+    const chosen = await vscode.window.showQuickPick(picks, { placeHolder: "MPY Workbench: board actions" });
+    if (chosen?.command) await vscode.commands.executeCommand(chosen.command);
+  }));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
+    if (e.affectsConfiguration("mpyWorkbench")) void refreshAutoSyncStatus();
+  }));
 
   // Watch for workspace config changes in .mpystudio/config.json to update the status
   if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
@@ -523,18 +537,30 @@ export function activate(context: vscode.ExtensionContext) {
    * open the port at the same time (Save All with auto-sync started them in parallel).
    * An operation that hangs only holds the queue for OP_QUEUE_WAIT_MS.
    */
+  /** Counts the operation while it waits or runs, for the spinner in the board item. */
+  async function trackBusy<T>(fn: () => Promise<T>): Promise<T> {
+    opsInFlight++;
+    if (opsInFlight === 1) void refreshAutoSyncStatus();
+    try {
+      return await fn();
+    } finally {
+      opsInFlight = Math.max(0, opsInFlight - 1);
+      if (opsInFlight === 0) void refreshAutoSyncStatus();
+    }
+  }
+
   async function withAutoSuspend<T>(fn: () => Promise<T>): Promise<T> {
     const enabled = vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.serialAutoSuspend", true);
     // Optionally stop a program started with "Run file" so it releases the port
     await autoStopIfEnabled();
     // With auto-suspend disabled, run without ensureIdle/REPL juggling
-    if (!enabled) return await fn();
+    if (!enabled) return await trackBusy(fn);
     // A view action skips only the ensureIdle probe: an open REPL holds the port,
     // so it is always disconnected first and reconnected afterwards.
     const skipIdle = skipIdleOnce;
     skipIdleOnce = false;
     const previous = opQueue.catch(() => {});
-    const op = Promise.race([previous, new Promise(r => setTimeout(r, OP_QUEUE_WAIT_MS))]).then(async () => {
+    const op = trackBusy(() => Promise.race([previous, new Promise(r => setTimeout(r, OP_QUEUE_WAIT_MS))]).then(async () => {
       const wasOpen = isReplOpen();
       if (wasOpen) await disconnectReplTerminal();
       try {
@@ -543,7 +569,7 @@ export function activate(context: vscode.ExtensionContext) {
       } finally {
         if (wasOpen) await restartReplInExistingTerminal();
       }
-    });
+    }));
     opQueue = op;
     return op as Promise<T>;
   }
@@ -700,6 +726,8 @@ export function activate(context: vscode.ExtensionContext) {
 
         // Clear the operation queue by resetting it
         opQueue = Promise.resolve();
+        opsInFlight = 0;
+        void refreshAutoSyncStatus();
 
         vscode.window.showInformationMessage("All tasks have been canceled");
         log.debug("All tasks canceled successfully");

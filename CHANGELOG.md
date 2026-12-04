@@ -1,5 +1,10 @@
 # Cambios
 
+## [Sin publicar]
+### Cambiado
+- **Botones ▶ Run file y ■ Stop arriba del editor**: con un puerto elegido, los archivos Python tienen los botones en la barra de título del editor, como en Thonny. Mientras corre un programa, ▶ cambia a ■.
+- **Un solo indicador de la placa en la barra de estado**: en lugar de "MPY: AutoSync ON/OFF" y "MPY: Cancel", un elemento muestra el puerto (`usbmodem101`), qué hace la placa (`▶ running`, `REPL`, un ícono girando mientras hay una operación) y los dos puntos del auto-sync (o un ícono tachado si está apagado). Sin puerto dice "MPY: Select board". Al darle clic abre un menú con Run file, Stop, Open REPL, Soft Reset, prender o apagar el auto-sync (o inicializar el proyecto), subir pendientes, cancelar tareas, elegir puerto, soltar el puerto, elegir Python y ver el log. "MPY: N pending" sigue aparte.
+
 ## [0.4.1] - 2026-12-04
 ### Añadido
 - **Petición de reseña, una sola vez**: después de 10 subidas exitosas y al menos 3 días de uso, justo después de una subida que funcionó, un aviso pregunta si te está sirviendo y ofrece **Leave a Review** (abre la página de reseñas del Marketplace), **Later** (vuelve a preguntar una sola vez, 2 semanas después) o **Don't Ask Again**. Una ráfaga de subidas (Upload all, Save All) cuenta como una. Nunca sale mientras corre un programa, en modo desarrollo, ni en editores que no son VS Code (Cursor, VSCodium). Se guarda por usuario, no por proyecto.

@@ -356,6 +356,12 @@
         "category": "MPY Workbench",
         "title": "Compare with Board",
         "icon": "$(diff)"
+      },
+      {
+        "command": "mpyWorkbench.boardMenu",
+        "title": "Board Menu",
+        "category": "MPY Workbench",
+        "icon": "$(circuit-board)"
       }
     ],
     "menus": {
@@ -537,6 +543,18 @@
         {
           "command": "mpyWorkbench.refresh",
           "group": "2_view@0"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "mpyWorkbench.runActiveFile",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort && !mpyWorkbench.running",
+          "group": "navigation@0"
+        },
+        {
+          "command": "mpyWorkbench.stop",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort && (mpyWorkbench.running || !config.mpyWorkbench.boardLink)",
+          "group": "navigation@1"
         }
       ]
     },
