@@ -22,14 +22,21 @@ def local_path(path):
     return os.path.abspath(p if os.path.isabs(p) else os.path.join(project_dir(), p))
 
 
+def project_relative(local):
+    """Path inside the project ("lib/util.py"), or None if the file is outside it
+    (including on another drive on Windows, where relpath can't be computed)."""
+    try:
+        rel = os.path.relpath(local, project_dir())
+    except ValueError:
+        return None
+    return None if rel.startswith("..") else rel.replace(os.sep, "/")
+
+
 def device_path_for(local, device_path=None):
     """Board path for a local file: the given one, else its path inside the project."""
     if device_path:
         return device_path if device_path.startswith("/") else "/" + device_path
-    rel = os.path.relpath(local, project_dir())
-    if rel.startswith(".."):
-        rel = os.path.basename(local)
-    return "/" + rel.replace(os.sep, "/")
+    return "/" + (project_relative(local) or os.path.basename(local))
 
 
 def _status_line(r, timeout):
@@ -75,9 +82,7 @@ def tool_run_file(path, port=None, timeout=10.0, stop_at_timeout=False, device_p
     if not os.path.isfile(local):
         raise BoardError("No such file on this computer: %s" % local)
     dev = device_path_for(local, device_path)
-    trace = os.path.relpath(local, project_dir()).replace(os.sep, "/")
-    if trace.startswith(".."):
-        trace = os.path.basename(local)
+    trace = project_relative(local) or os.path.basename(local)
     port = pick_port(port)
     with Board(port) as b:
         b.stop()
