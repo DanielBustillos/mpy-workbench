@@ -29,6 +29,8 @@ export interface FileNode {
   onLocal: boolean;
   /** The old Board Files flag: open the local copy instead of downloading. */
   isLocalOnly?: boolean;
+  /** The "Select port" row shown at the top while no port is selected. */
+  selectPort?: boolean;
 }
 
 /** Never shown (like the Explorer's defaults). */
@@ -142,7 +144,12 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
     const rootPath = boardRoot();
     const entries = childrenOf(element?.rel ?? "", this.local, this.board, (rel, isDir) => this.matcher(rel, isDir),
       rel => this.uploadedSha(toDevicePath(rel, rootPath)));
-    return entries.map(e => this.toNode(e, ws, syncRoot, rootPath));
+    const nodes = entries.map(e => this.toNode(e, ws, syncRoot, rootPath));
+    // No port: a button-like row at the top that opens the port list
+    if (!element && !selectedPort()) {
+      nodes.unshift({ kind: "file", name: "Select port", path: "", fsPath: "", relPath: "", rel: "", state: "unknown", onBoard: false, onLocal: false, selectPort: true });
+    }
+    return nodes;
   }
 
   getParent(element: FileNode): FileNode | undefined {
@@ -155,6 +162,16 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
   }
 
   getTreeItem(node: FileNode): vscode.TreeItem {
+    if (node.selectPort) {
+      const row = new vscode.TreeItem("Select port", vscode.TreeItemCollapsibleState.None);
+      row.id = "mpywb-select-port";
+      row.iconPath = new vscode.ThemeIcon("plug");
+      row.description = "to compare with the board";
+      row.tooltip = "Choose the board's serial port";
+      row.contextValue = "selectPort";
+      row.command = { command: "mpyWorkbench.pickPort", title: "Select port" };
+      return row;
+    }
     const item = new vscode.TreeItem(node.name, node.kind === "dir" ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
     item.id = node.rel;
     item.resourceUri = vscode.Uri.from({ scheme: FILES_SCHEME, path: "/" + node.rel });
@@ -264,7 +281,7 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
     if (!port) {
       this.board = undefined;
       this.boardStale = true;
-      this.setMessage("No board connected. Select a port to compare.");
+      this.setMessage(undefined); // the "Select port" row says it
       return Promise.resolve();
     }
     this.boardStale = false;
