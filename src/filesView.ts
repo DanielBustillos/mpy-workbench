@@ -264,7 +264,7 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
     if (!port) {
       this.board = undefined;
       this.boardStale = true;
-      this.setMessage("No board selected: showing the files on this computer. Select a serial port to compare them with the board.");
+      this.setMessage("No board connected. Select a port to compare.");
       return Promise.resolve();
     }
     this.boardStale = false;
