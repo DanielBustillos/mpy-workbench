@@ -1,6 +1,6 @@
 # Cambios
 
-## [Sin publicar]
+## [0.4.4] - 2026-12-04
 ### Cambiado
 - README: sin la tabla de comparación; "Get started" son 5 pasos cortos que terminan en prender el auto-sync, para que cada guardado actualice la placa solo.
 
