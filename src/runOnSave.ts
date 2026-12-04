@@ -1,5 +1,6 @@
-// Run on save (like nodemon): saving stops the program, uploads what changed and runs
-// the program again. No vscode import, so the order of the steps is unit-tested.
+// Saving while a program started with Run file is running restarts it (like nodemon):
+// stop the program, upload what changed, run it again. Saves while nothing runs are
+// just uploaded. No vscode import, so the order of the steps is unit-tested.
 
 export interface RunOnSaveSteps<T> {
   /** Stops the running program, if any, so the uploads get the board. */
@@ -8,8 +9,8 @@ export interface RunOnSaveSteps<T> {
   upload(items: T[]): Promise<T[]>;
   /** Runs the program again (the file last started with Run file). */
   run(): Promise<void>;
-  /** Whether there is a program to run again. */
-  hasTarget(): boolean;
+  /** Whether the program started with Run file is running now. */
+  isRunning(): boolean;
 }
 
 /**
@@ -23,6 +24,9 @@ export class RunOnSave<T> {
 
   constructor(private readonly steps: RunOnSaveSteps<T>) {}
 
+  /** A cycle is in progress: later saves must go through saved() too, to keep the order. */
+  get busy(): boolean { return !!this.running; }
+
   /** Resolves when these saves were uploaded (and the program started again). */
   saved(items: T[]): Promise<void> {
     this.waiting.push(...items);
@@ -33,14 +37,23 @@ export class RunOnSave<T> {
   }
 
   private async loop(): Promise<void> {
+    // Set once the program was stopped for these saves: it runs again after the last upload
+    let rerun = false;
+    let failedAny = false;
     while (this.waiting.length > 0) {
       const items = this.waiting;
       this.waiting = [];
-      const rerun = this.steps.hasTarget();
-      if (rerun) await this.steps.stop();
+      if (this.steps.isRunning()) {
+        rerun = true;
+        await this.steps.stop();
+      }
       const failed = await this.steps.upload(items);
-      // A failed upload would run old code: leave the board stopped instead
-      if (rerun && failed.length === 0 && this.waiting.length === 0) await this.steps.run();
+      if (failed.length > 0) failedAny = true;
+      if (rerun && this.waiting.length === 0) {
+        rerun = false;
+        // A failed upload would run old code: leave the board stopped instead
+        if (!failedAny) await this.steps.run();
+      }
     }
   }
 }

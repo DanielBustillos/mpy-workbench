@@ -23,6 +23,7 @@ Events: {"ev": "ready"}, {"ev": "out", "data"}, {"ev": "mode", "mode"},
         {"ev": "closed", "reason"} (the port went away; the process exits).
 """
 import base64
+import re
 import io
 import json
 import os
@@ -43,6 +44,7 @@ except ImportError as e:  # reported to the extension, which falls back to mprem
     sys.exit(2)
 
 PROTO = sys.stdout
+STDIN_FRAME = re.compile(rb'  File "<stdin>", line \d+, in <module>\r?\n')
 BUSY = "the board is busy running a program (stop it first)"
 LOCK = threading.Lock()
 
@@ -291,6 +293,9 @@ class Link:
                 last[0] = b[-1:]
 
         _, err = self.t.follow(timeout=None, data_consumer=consume)
+        # The frame of the extension's own runner code means nothing to the user: the
+        # traceback starts at their file
+        err = STDIN_FRAME.sub(b"", err)
         if err:
             send_out(err)
             last[0] = err[-1:]

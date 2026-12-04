@@ -380,13 +380,13 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
   runFileTerminalBusy = true;
 }
 
-/** Local path of the file last started with Run file (what Run on save runs again). */
+/** Local path of the file last started with Run file (run again when a save restarts it). */
 let lastRunFile: string | undefined;
 export function getLastRunFile(): string | undefined { return lastRunFile; }
 
 /**
  * Runs the file last started with Run file again, over the link, without questions:
- * used by Run on save right after uploading. The board copy must match the saved file.
+ * used when a save restarts the running program, right after uploading. The board copy must match the saved file.
  */
 export async function rerunLastFile(): Promise<void> {
   const filePath = lastRunFile;

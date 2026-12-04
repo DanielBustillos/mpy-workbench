@@ -52,7 +52,7 @@ Prefer a guided tour? Run **`MPY Workbench: Get Started`**. It walks you through
 - If the board copy is missing or differs from your local file, it asks first: **Upload and Run** or **Run Board Version**.
 - `if __name__ == "__main__":` blocks run, and tracebacks name your file.
 - Starting a new run stops the previous one automatically.
-- **Run on save**: click **MPY: Run on save** in the status bar (or set `mpyWorkbench.runOnSave`). Every save stops the program, uploads what changed and runs the last file again, about half a second from Ctrl+S to the new version running.
+- **Saving restarts a running program**: while a program started with Run file is running, saving (with auto-sync on) stops it, uploads what changed and runs it again, about half a second from Ctrl+S to the new version running. When the program has ended or you stopped it, saving only uploads.
 - Shortcuts are active while a serial port is selected. Turn them off with `mpyWorkbench.thonnyShortcuts`.
 
 ### Auto-sync on save, with a live indicator
@@ -118,7 +118,6 @@ Settings live under **MPY Workbench** in VS Code settings. The most useful ones:
 | `mpyWorkbench.autoStopBeforeBoardAction` | `false` | Stop a running program (Ctrl-C) before uploads, sync, Run file, Stop and Soft Reset |
 | `mpyWorkbench.thonnyShortcuts` | `true` | `F5` / `Cmd+F2` shortcuts |
 | `mpyWorkbench.pythonPath` | `""` | Python used to run mpremote. Empty means pick one that has mpremote |
-| `mpyWorkbench.runOnSave` | `false` | Saving stops the program, uploads and runs the last file again |
 | `mpyWorkbench.boardLink` | `true` | Keep the port open in one process and use the MPY Board terminal |
 | `mpyWorkbench.debugLogging` | `false` | Detailed logs in the **MPY Workbench** output channel |
 

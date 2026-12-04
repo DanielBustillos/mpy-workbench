@@ -54,19 +54,6 @@ export function activate(context: vscode.ExtensionContext) {
   mp.setBoardContentStore(path.join((context.storageUri ?? context.globalStorageUri).fsPath, "board-content"));
   // One terminal for Run file and the REPL, fed by the board link
   initBoardTerminal(context);
-  // Status bar: Run on save, shown while it is on (click to turn it off)
-  const runOnSaveStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
-  runOnSaveStatus.command = "mpyWorkbench.toggleRunOnSave";
-  runOnSaveStatus.text = "$(debug-restart) MPY: Run on save";
-  runOnSaveStatus.tooltip = "Saving stops the program, uploads what changed and runs it again. Click to turn off.";
-  const refreshRunOnSaveStatus = () => {
-    if (vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.runOnSave", false)) runOnSaveStatus.show();
-    else runOnSaveStatus.hide();
-  };
-  refreshRunOnSaveStatus();
-  context.subscriptions.push(runOnSaveStatus, vscode.workspace.onDidChangeConfiguration(e => {
-    if (e.affectsConfiguration("mpyWorkbench.runOnSave")) refreshRunOnSaveStatus();
-  }));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
     // Another port, or the link turned off: release the port held now
     if (e.affectsConfiguration("mpyWorkbench.connect") || e.affectsConfiguration("mpyWorkbench.boardLink")) void mp.closeBoardLink();
@@ -719,18 +706,6 @@ export function activate(context: vscode.ExtensionContext) {
       await flushPendingUploads(false);
     }),
     vscode.commands.registerCommand("mpyWorkbench.uploadPending", () => flushPendingUploads(true)),
-    vscode.commands.registerCommand("mpyWorkbench.toggleRunOnSave", async () => {
-      const cfg = vscode.workspace.getConfiguration();
-      const on = !cfg.get<boolean>("mpyWorkbench.runOnSave", false);
-      await cfg.update("mpyWorkbench.runOnSave", on, vscode.ConfigurationTarget.Workspace);
-      if (on && !mp.boardLinkEnabled()) {
-        vscode.window.showWarningMessage("Run on save needs mpyWorkbench.boardLink (the board link) turned on.");
-      } else {
-        vscode.window.setStatusBarMessage(on
-          ? (getLastRunFile() ? "Run on save: ON (saving runs the program again)" : "Run on save: ON (start a program with Run file once; saving then runs it again)")
-          : "Run on save: OFF", 5000);
-      }
-    }),
     vscode.commands.registerCommand("mpyWorkbench.releasePort", async () => {
       await mp.closeBoardLink();
       vscode.window.setStatusBarMessage("Board: serial port released (it reconnects on the next action)", 4000);
@@ -1555,8 +1530,7 @@ export function activate(context: vscode.ExtensionContext) {
     if (!initialized) return undefined;
     // ensure project config folder exists
     await ensureMpyWorkbenchDir(ws.uri.fsPath);
-    // Run on save needs the saved file on the board, even with auto-sync off
-    const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath) || runOnSaveActive();
+    const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath);
     if (!enabled) {
       const now = Date.now();
       if (notice && now - lastLocalOnlyNotice > 5000) {
@@ -1627,7 +1601,7 @@ export function activate(context: vscode.ExtensionContext) {
         items.push({ localPath: doc.uri.fsPath, devicePath, rel: syncRelative(getSyncRoot(ws), doc.uri.fsPath) ?? devicePath });
       }
       if (items.length > 0) {
-        if (runOnSaveActive()) await runOnSave.saved(items.map(item => ({ item, quiet })));
+        if (programRunning() || runOnSave.busy) await runOnSave.saved(items.map(item => ({ item, quiet })));
         else await uploadSaved(items, quiet);
       }
     } catch (e) {
@@ -1642,9 +1616,10 @@ export function activate(context: vscode.ExtensionContext) {
     return items.length === 1 ? uploadSavedOne(items[0], quiet) : uploadSavedMany(items, quiet);
   }
 
-  // Run on save: stop the program, upload, run it again (needs the board link)
-  function runOnSaveActive(): boolean {
-    return vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.runOnSave", false) && mp.boardLinkEnabled();
+  // While a program started with Run file is running, saving restarts it with the new
+  // code: stop, upload what changed, run it again (needs the board link)
+  function programRunning(): boolean {
+    return mp.boardLinkEnabled() && mp.currentBoardLink()?.mode === "run" && !!getLastRunFile();
   }
   const runOnSave = new RunOnSave<{ item: PendingUpload; quiet: boolean }>({
     stop: () => abortRunFileTerminal(),
@@ -1653,7 +1628,7 @@ export function activate(context: vscode.ExtensionContext) {
       return saves.filter(x => failed.includes(x.item));
     },
     run: () => rerunLastFile(),
-    hasTarget: () => !!getLastRunFile(),
+    isRunning: programRunning,
   });
 
   async function uploadSavedOne(item: PendingUpload, quiet: boolean): Promise<PendingUpload[]> {
