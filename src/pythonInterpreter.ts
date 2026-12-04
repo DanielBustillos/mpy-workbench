@@ -143,6 +143,12 @@ export async function getPythonPath(workspaceFolder?: vscode.WorkspaceFolder): P
     return (await resolve(workspaceFolder)).path;
 }
 
+/** Python MPY Workbench uses and its mpremote version, for the welcome page. */
+export async function describePython(workspaceFolder?: vscode.WorkspaceFolder): Promise<{ path: string; mpremoteVersion?: string; runs: boolean }> {
+    const r = await resolve(workspaceFolder);
+    return { path: r.probe.executable ?? r.path, mpremoteVersion: r.probe.mpremoteVersion, runs: r.probe.runs };
+}
+
 export function clearPythonCache(): void {
     cached = undefined;
 }

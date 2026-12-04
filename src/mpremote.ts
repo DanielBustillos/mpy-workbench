@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as fs from "node:fs";
 import { getPythonPath, reportMissingMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
-import { BoardFileInfo, buildBoardFileProbe, parseBoardFileProbe } from "./boardRun";
+import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, parseBoardFileProbe } from "./boardRun";
 
 function normalizeConnect(c: string): string {
   if (c.startsWith("serial://")) return c.replace(/^serial:\/\//, "");
@@ -945,20 +945,13 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
     const parentDir = deviceArg.substring(0, deviceArg.lastIndexOf('/'));
     
     if (parentDir && parentDir !== "" && parentDir !== "/") {
-      log.debug(`cpToDevice: Creating parent directory: ${parentDir}`);
+      log.debug(`cpToDevice: Creating parent directories: ${parentDir}`);
       try {
-        // Create parent directory with -p flag (recursive, like mkdir -p)
-        await runMpremote(["connect", connect, "fs", "mkdir", "-p", parentDir], { retryOnFailure: true });
-        log.debug(`cpToDevice: ✓ Parent directory created: ${parentDir}`);
+        // `mpremote fs mkdir` has no -p: create every missing level in one call
+        await runMpremote(["connect", connect, "exec", buildMakeDirsCode(parentDir)], { retryOnFailure: true });
       } catch (mkdirError: any) {
-        // Directory might already exist, which is fine
-        const errorStr = String(mkdirError?.message || mkdirError).toLowerCase();
-        if (!errorStr.includes("file exists") && !errorStr.includes("directory exists")) {
-          log.warn(`cpToDevice: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
-          // Continue anyway - the directory might already exist
-        } else {
-          log.debug(`cpToDevice: ✓ Parent directory already exists: ${parentDir}`);
-        }
+        // The copy below reports the real problem if the folder is still missing
+        log.warn(`cpToDevice: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
       }
     }
 
@@ -1100,20 +1093,12 @@ export async function uploadReplacing(localPath: string, devicePath: string): Pr
     const parentDir = deviceArg.substring(0, deviceArg.lastIndexOf('/'));
     
     if (parentDir && parentDir !== "" && parentDir !== "/") {
-      log.debug(`uploadReplacing: Creating parent directory: ${parentDir}`);
+      log.debug(`uploadReplacing: Creating parent directories: ${parentDir}`);
       try {
-        // Create parent directory with -p flag (recursive, like mkdir -p)
-        await runMpremote(["connect", connect, "fs", "mkdir", "-p", parentDir], { retryOnFailure: true });
-        log.debug(`uploadReplacing: ✓ Parent directory created: ${parentDir}`);
+        // `mpremote fs mkdir` has no -p: create every missing level in one call
+        await runMpremote(["connect", connect, "exec", buildMakeDirsCode(parentDir)], { retryOnFailure: true });
       } catch (mkdirError: any) {
-        // Directory might already exist, which is fine
-        const errorStr = String(mkdirError?.message || mkdirError).toLowerCase();
-        if (!errorStr.includes("file exists") && !errorStr.includes("directory exists")) {
-          log.warn(`uploadReplacing: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
-          // Continue anyway - the directory might already exist
-        } else {
-          log.debug(`uploadReplacing: ✓ Parent directory already exists: ${parentDir}`);
-        }
+        log.warn(`uploadReplacing: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
       }
     }
 

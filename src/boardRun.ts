@@ -66,18 +66,40 @@ export function decideRun(info: BoardFileInfo, localSha256: string): RunDecision
   return "run";
 }
 
-const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/**
+ * MicroPython code that runs the board file `devicePath` (always the board copy) as
+ * __main__, like Thonny. It is not imported: an import would skip
+ * `if __name__ == "__main__":` blocks, and a file named like a built-in module
+ * (json.py, random.py) would load the firmware's module instead.
+ * The code is compiled under `traceName` (the path relative to the terminal's folder),
+ * so tracebacks name the file and VS Code can open it with Ctrl+click. Firmware
+ * without compile() runs the source as is.
+ */
+export function buildBoardRunCode(devicePath: string, traceName: string): string {
+  return [
+    `_s = open(${pyStr(devicePath)}).read()`,
+    "try:",
+    ` _c = compile(_s, ${pyStr(traceName)}, 'exec')`,
+    "except NameError:",
+    " _c = _s",
+    "del _s",
+    "exec(_c, {'__name__': '__main__'})",
+  ].join("\n");
+}
 
 /**
- * Python statement that runs the board file `devicePath` (always the board copy).
- * Files under the board root with importable names run with `import` (like Thonny,
- * so tracebacks name the file); anything else is executed from the board file as __main__.
+ * MicroPython code that creates `dir` and its missing parents (like `mkdir -p`,
+ * which `mpremote fs mkdir` does not support). Existing folders are left alone.
  */
-export function buildBoardRunCode(rel: string, devicePath: string, rootPath: string): string {
-  const parts = rel.replace(/\\/g, "/").replace(/\.py$/i, "").split("/");
-  const atRoot = rootPath === "/" || rootPath === "";
-  if (atRoot && /\.py$/i.test(rel) && parts.every(p => IDENT.test(p))) {
-    return `import ${parts.join(".")}`;
-  }
-  return `exec(open(${pyStr(devicePath)}).read(), {'__name__': '__main__'})`;
+export function buildMakeDirsCode(dir: string): string {
+  const parts = dir.replace(/\\/g, "/").split("/").filter(p => p.length > 0);
+  const levels = parts.map((_, i) => "/" + parts.slice(0, i + 1).join("/"));
+  return [
+    "import os",
+    `for d in ${JSON.stringify(levels)}:`,
+    " try:",
+    "  os.mkdir(d)",
+    " except OSError:",
+    "  pass",
+  ].join("\n");
 }

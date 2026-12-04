@@ -30,7 +30,7 @@ import {
   abortRunFileTerminal,
   clearRunFileTerminalIf
 } from "./mpremoteCommands";
-import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter } from "./pythonInterpreter";
+import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython } from "./pythonInterpreter";
 import { log } from "./logger";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
@@ -62,6 +62,41 @@ export function activate(context: vscode.ExtensionContext) {
     }
   }
   
+  /** Creates .mpy-workbench (ignore file and an empty manifest) for this workspace. */
+  async function initializeWorkspaceFiles(ws: vscode.WorkspaceFolder): Promise<void> {
+    await ensureMpyWorkbenchDir(ws.uri.fsPath);
+    await ensureWorkbenchIgnoreFile(ws.uri.fsPath);
+    const emptyManifest = createEmptyManifest(getSyncRoot(ws));
+    const manifestPath = path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR, MPY_MANIFEST_FILE);
+    await saveManifest(manifestPath, emptyManifest);
+    vscode.window.showInformationMessage("Workspace initialized for MPY Workbench.");
+    await refreshAutoSyncStatus();
+    syncTree.refreshTree();
+  }
+
+  /**
+   * True when the workspace is initialized. Otherwise offers to initialize it right
+   * away (instead of telling the user to run another command) and returns whether it was.
+   */
+  async function ensureInitializedOrAsk(ws: vscode.WorkspaceFolder): Promise<boolean> {
+    if (await isLocalSyncInitialized()) return true;
+    const init = "Initialize Workspace";
+    const choice = await vscode.window.showWarningMessage(
+      "This folder is not set up for MPY Workbench yet. Initialize it now?",
+      { modal: true, detail: "Creates a .mpy-workbench folder that keeps the sync state and ignore rules." },
+      init
+    );
+    if (choice !== init) return false;
+    try {
+      await initializeWorkspaceFiles(ws);
+      void updateSetupContext();
+      return true;
+    } catch (e: any) {
+      vscode.window.showErrorMessage(e?.message || "Failed to initialize workspace");
+      return false;
+    }
+  }
+
   // Helper for delays in retry logic
   const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -185,13 +220,57 @@ export function activate(context: vscode.ExtensionContext) {
     const has = !!v && v !== "auto";
     vscode.commands.executeCommand('setContext', 'mpyWorkbench.hasPort', has);
   };
-  // Ensure no port is selected at startup
-  vscode.workspace.getConfiguration().update("mpyWorkbench.connect", "auto", vscode.ConfigurationTarget.Global);
-  updatePortContext();
+  // No port is selected at startup (the board may be on another port now). Only
+  // write the setting when it holds a port, and set the context once it is written.
+  const savedPort = vscode.workspace.getConfiguration().inspect<string>("mpyWorkbench.connect")?.globalValue;
+  if (savedPort !== undefined && savedPort !== "auto") {
+    void Promise.resolve(vscode.workspace.getConfiguration().update("mpyWorkbench.connect", "auto", vscode.ConfigurationTarget.Global))
+      .then(updatePortContext, updatePortContext);
+  } else {
+    updatePortContext();
+  }
 
   const tree = new Esp32Tree();
   const view = vscode.window.createTreeView("mpyWorkbenchFsView", { treeDataProvider: tree });
   tree.onRootStatus = (message) => { view.message = message; };
+
+  /** Context keys that check off the "Get Started" walkthrough steps. */
+  async function updateSetupContext(): Promise<void> {
+    try {
+      const py = await describePython(vscode.workspace.workspaceFolders?.[0]);
+      await vscode.commands.executeCommand("setContext", "mpyWorkbench.mpremoteReady", py.runs && !!py.mpremoteVersion);
+    } catch {
+      await vscode.commands.executeCommand("setContext", "mpyWorkbench.mpremoteReady", false);
+    }
+    await vscode.commands.executeCommand("setContext", "mpyWorkbench.initialized", await isLocalSyncInitialized());
+  }
+  context.subscriptions.push(
+    vscode.commands.registerCommand("mpyWorkbench.showWelcome", () =>
+      vscode.commands.executeCommand("workbench.action.openWalkthrough", `${context.extension.id}#gettingStarted`, false)),
+    vscode.commands.registerCommand("mpyWorkbench.showChangelog", () =>
+      vscode.commands.executeCommand("markdown.showPreview", vscode.Uri.joinPath(context.extensionUri, "CHANGELOG.md"))),
+    vscode.workspace.onDidChangeConfiguration(e => {
+      if (e.affectsConfiguration("mpyWorkbench.pythonPath")) {
+        // The other pythonPath listener clears the cache too, but may run after this one
+        clearPythonCache();
+        void updateSetupContext();
+      }
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => void updateSetupContext())
+  );
+  void updateSetupContext();
+
+  // Commands run from a view's ☰ menu get no item: they act on the view's selection.
+  function selectedBoardNode(node: Esp32Node | undefined, required = true): Esp32Node | undefined {
+    const picked = node ?? view.selection.find((n): n is Esp32Node => typeof n === "object");
+    if (!picked && required) vscode.window.showInformationMessage("Select a file or folder in Board Files first.");
+    return picked;
+  }
+  function selectedLocalNode(node: LocalFileNode | undefined): LocalFileNode | undefined {
+    const picked = node ?? localFilesView.selection[0];
+    if (!picked) vscode.window.showInformationMessage("Select a file or folder in Local Files first.");
+    return picked;
+  }
   const actionsTree = new ActionsTree();
   const actionsView = vscode.window.createTreeView("mpyWorkbenchActionsView", { treeDataProvider: actionsTree });
   const syncTree = new SyncTree();
@@ -310,11 +389,15 @@ export function activate(context: vscode.ExtensionContext) {
   refreshAutoSyncStatus();
 
   let opQueue: Promise<any> = Promise.resolve();
+  const OP_QUEUE_WAIT_MS = 60_000;
   let listingInProgress = false;
   // Set by the view wrappers (*FromView) for the command they run. It must be
   // cleared when that command ends: a flag left set by a command that never calls
   // withAutoSuspend (Open REPL) leaked into the next, unrelated board operation.
   let skipIdleOnce = false;
+  // Files saved by "Run file" itself: it uploads them before running, so the save
+  // handler must not start a second, concurrent upload on the same port.
+  const savedByRun = new Set<string>();
   async function runSkippingIdle(fn: () => Thenable<unknown>): Promise<void> {
     skipIdleOnce = true;
     try { await fn(); } finally { skipIdleOnce = false; }
@@ -328,12 +411,13 @@ export function activate(context: vscode.ExtensionContext) {
       if (d > 0) await new Promise(r => setTimeout(r, d));
     }
   }
-  async function withAutoSuspend<T>(fn: () => Promise<T>, opts: { preempt?: boolean } = {}): Promise<T> {
+  /**
+   * Runs a board operation after the previous ones, so two mpremote processes never
+   * open the port at the same time (Save All with auto-sync started them in parallel).
+   * An operation that hangs only holds the queue for OP_QUEUE_WAIT_MS.
+   */
+  async function withAutoSuspend<T>(fn: () => Promise<T>): Promise<T> {
     const enabled = vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.serialAutoSuspend", true);
-    // Optionally preempt any in-flight mpremote process so new command takes priority
-    if (opts.preempt !== false) {
-      opQueue = Promise.resolve();
-    }
     // Optionally stop a program started with "Run file" so it releases the port
     await autoStopIfEnabled();
     // With auto-suspend disabled, run without ensureIdle/REPL juggling
@@ -342,7 +426,8 @@ export function activate(context: vscode.ExtensionContext) {
     // so it is always disconnected first and reconnected afterwards.
     const skipIdle = skipIdleOnce;
     skipIdleOnce = false;
-    opQueue = opQueue.catch(() => {}).then(async () => {
+    const previous = opQueue.catch(() => {});
+    const op = Promise.race([previous, new Promise(r => setTimeout(r, OP_QUEUE_WAIT_MS))]).then(async () => {
       const wasOpen = isReplOpen();
       if (wasOpen) await disconnectReplTerminal();
       try {
@@ -352,7 +437,8 @@ export function activate(context: vscode.ExtensionContext) {
         if (wasOpen) await restartReplInExistingTerminal();
       }
     });
-    return opQueue as Promise<T>;
+    opQueue = op;
+    return op as Promise<T>;
   }
 
   /** Reject empty names, trailing slashes and any ".." segment (would escape the workspace). */
@@ -437,7 +523,10 @@ export function activate(context: vscode.ExtensionContext) {
     syncView,
     localFilesView,
     vscode.commands.registerCommand("mpyWorkbench.showLog", () => log.show()),
-    vscode.commands.registerCommand("mpyWorkbench.selectPython", () => choosePythonInterpreter()),
+    vscode.commands.registerCommand("mpyWorkbench.selectPython", async () => {
+      await choosePythonInterpreter();
+      void updateSetupContext();
+    }),
     // Workspace settings become effective once the folder is trusted
     vscode.workspace.onDidGrantWorkspaceTrust(() => clearPythonCache()),
     vscode.commands.registerCommand("mpyWorkbench.refresh", () => {
@@ -473,16 +562,11 @@ export function activate(context: vscode.ExtensionContext) {
           vscode.window.showInformationMessage("Workspace de-initialized.");
           await refreshAutoSyncStatus();
           syncTree.refreshTree();
+          void updateSetupContext();
           return;
         }
-        await ensureMpyWorkbenchDir(ws.uri.fsPath);
-        await ensureWorkbenchIgnoreFile(ws.uri.fsPath);
-        const emptyManifest = createEmptyManifest(getSyncRoot(ws));
-        const manifestPath = path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR, MPY_MANIFEST_FILE);
-        await saveManifest(manifestPath, emptyManifest);
-        vscode.window.showInformationMessage("Workspace initialized for MPY Workbench.");
-        await refreshAutoSyncStatus();
-        syncTree.refreshTree();
+        await initializeWorkspaceFiles(ws);
+        void updateSetupContext();
       } catch (e: any) {
         vscode.window.showErrorMessage(e?.message || "Failed to initialize workspace");
       }
@@ -495,11 +579,7 @@ export function activate(context: vscode.ExtensionContext) {
           vscode.window.showErrorMessage("No workspace folder open");
           return;
         }
-        const initialized = await isLocalSyncInitialized();
-        if (!initialized) {
-          vscode.window.showWarningMessage("Workspace not initialized. Run **MPY Workbench: Initialize Workspace** first.");
-          return;
-        }
+        if (!(await ensureInitializedOrAsk(ws))) return;
 
         // Ensure directories exist
         await ensureWorkbenchIgnoreFile(ws.uri.fsPath);
@@ -582,7 +662,9 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("mpyWorkbench.uploadPending", () => flushPendingUploads(true)),
     vscode.commands.registerCommand("mpyWorkbench.softReset", softReset),
 
-    vscode.commands.registerCommand("mpyWorkbench.uploadToBoard", async (node: LocalFileNode) => {
+    vscode.commands.registerCommand("mpyWorkbench.uploadToBoard", async (node?: LocalFileNode) => {
+      node = selectedLocalNode(node);
+      if (!node) return;
       const ws = vscode.workspace.workspaceFolders?.[0];
       if (!ws) {
         vscode.window.showErrorMessage("No workspace folder open");
@@ -611,7 +693,9 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
 
-    vscode.commands.registerCommand("mpyWorkbench.localOpen", async (node: LocalFileNode) => {
+    vscode.commands.registerCommand("mpyWorkbench.localOpen", async (node?: LocalFileNode) => {
+      node = selectedLocalNode(node);
+      if (!node) return;
       const uri = vscode.Uri.file(node.fsPath);
       if (node.kind === "file") {
         await vscode.commands.executeCommand("vscode.open", uri);
@@ -619,19 +703,29 @@ export function activate(context: vscode.ExtensionContext) {
         await vscode.commands.executeCommand("revealFileInOS", uri);
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.localCut", async (node: LocalFileNode) => {
+    vscode.commands.registerCommand("mpyWorkbench.localCut", async (node?: LocalFileNode) => {
+      node = selectedLocalNode(node);
+      if (!node) return;
       await vscode.commands.executeCommand("filesExplorer.cut", vscode.Uri.file(node.fsPath));
     }),
-    vscode.commands.registerCommand("mpyWorkbench.localCopy", async (node: LocalFileNode) => {
+    vscode.commands.registerCommand("mpyWorkbench.localCopy", async (node?: LocalFileNode) => {
+      node = selectedLocalNode(node);
+      if (!node) return;
       await vscode.commands.executeCommand("filesExplorer.copy", vscode.Uri.file(node.fsPath));
     }),
-    vscode.commands.registerCommand("mpyWorkbench.localCopyPath", async (node: LocalFileNode) => {
+    vscode.commands.registerCommand("mpyWorkbench.localCopyPath", async (node?: LocalFileNode) => {
+      node = selectedLocalNode(node);
+      if (!node) return;
       await vscode.env.clipboard.writeText(node.fsPath);
     }),
-    vscode.commands.registerCommand("mpyWorkbench.localCopyRelativePath", async (node: LocalFileNode) => {
+    vscode.commands.registerCommand("mpyWorkbench.localCopyRelativePath", async (node?: LocalFileNode) => {
+      node = selectedLocalNode(node);
+      if (!node) return;
       await vscode.env.clipboard.writeText(node.relPath);
     }),
-    vscode.commands.registerCommand("mpyWorkbench.localRename", async (node: LocalFileNode) => {
+    vscode.commands.registerCommand("mpyWorkbench.localRename", async (node?: LocalFileNode) => {
+      node = selectedLocalNode(node);
+      if (!node) return;
       const uri = vscode.Uri.file(node.fsPath);
       const newName = await vscode.window.showInputBox({
         prompt: "New name",
@@ -649,7 +743,9 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showErrorMessage(`Rename failed: ${err?.message ?? String(err)}`);
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.localDelete", async (node: LocalFileNode) => {
+    vscode.commands.registerCommand("mpyWorkbench.localDelete", async (node?: LocalFileNode) => {
+      node = selectedLocalNode(node);
+      if (!node) return;
       const confirm = await vscode.window.showWarningMessage(
         `Delete ${node.name}?`,
         { modal: true },
@@ -684,11 +780,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
         const ws = vscode.workspace.workspaceFolders?.[0];
         if (!ws) { vscode.window.showErrorMessage("No workspace folder open"); return; }
-        const initialized = await isLocalSyncInitialized();
-        if (!initialized) {
-          vscode.window.showWarningMessage("Workspace not initialized. Run **MPY Workbench: Initialize Workspace** first.");
-          return;
-        }
+        if (!(await ensureInitializedOrAsk(ws))) return;
 
         const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
         const matcher2 = await createIgnoreMatcher(ws.uri.fsPath);
@@ -909,7 +1001,8 @@ export function activate(context: vscode.ExtensionContext) {
                 // Use cpToDevice which includes directory creation logic
                 log.debug(`syncBaseline: Executing cpToDevice: ${localPath} -> ${devicePath}`);
 
-                await withAutoSuspend(() => mp.cpToDevice(localPath, devicePath));
+                // Already inside withAutoSuspend: a nested call would wait for this operation
+                await mp.cpToDevice(localPath, devicePath);
 
                 tree.addNode(devicePath, false); // Add file to tree
 
@@ -1013,7 +1106,7 @@ export function activate(context: vscode.ExtensionContext) {
       listingInProgress = true;
       try {
         const usePyRaw = vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.usePyRawList", false);
-        return await withAutoSuspend(() => (usePyRaw ? listDirPyRaw(pathArg) : mp.lsTyped(pathArg)), { preempt: false });
+        return await withAutoSuspend(() => (usePyRaw ? listDirPyRaw(pathArg) : mp.lsTyped(pathArg)));
       } finally {
         listingInProgress = false;
       }
@@ -1022,6 +1115,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidChangeConfiguration(e => {
       if (e.affectsConfiguration('mpyWorkbench.connect')) updatePortContext();
       if (e.affectsConfiguration('mpyWorkbench.pythonPath')) clearPythonCache();
+      if (e.affectsConfiguration('mpyWorkbench.thonnyShortcuts')) actionsTree.refreshTree();
     }),
 
     vscode.commands.registerCommand("mpyWorkbench.uploadActiveFile", async () => {
@@ -1065,6 +1159,17 @@ export function activate(context: vscode.ExtensionContext) {
       // Like Thonny, running again stops the program started by the previous
       // "Run file" first, so the port is free for the pending uploads and the run.
       await abortRunFileTerminal();
+      // Save here and upload in this command (with auto-sync on) instead of letting
+      // the save handler upload in parallel with the board check below.
+      const doc = vscode.window.activeTextEditor?.document;
+      if (doc?.isDirty) {
+        const key = doc.uri.toString();
+        savedByRun.add(key);
+        const saved = await doc.save();
+        // Normally the save handler already took the mark; never leave it behind
+        setTimeout(() => savedByRun.delete(key), 2000);
+        if (saved) await autoUploadSaved(doc, true);
+      }
       // Make sure the board runs the latest saved code
       await flushPendingUploads(false);
       await runActiveFile({
@@ -1075,7 +1180,9 @@ export function activate(context: vscode.ExtensionContext) {
         }
       });
     }),
-    vscode.commands.registerCommand("mpyWorkbench.openFile", async (node: Esp32Node) => {
+    vscode.commands.registerCommand("mpyWorkbench.openFile", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node) return;
       if (node.kind !== "file") return;
       const ws = vscode.workspace.workspaceFolders?.[0];
       const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
@@ -1125,7 +1232,9 @@ export function activate(context: vscode.ExtensionContext) {
         }
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.downloadFileFromBoard", async (node: Esp32Node) => {
+    vscode.commands.registerCommand("mpyWorkbench.downloadFileFromBoard", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node) return;
       if (node.kind !== "file") return;
       const ws = vscode.workspace.workspaceFolders?.[0];
       if (!ws) {
@@ -1287,7 +1396,9 @@ export function activate(context: vscode.ExtensionContext) {
       });
       context.subscriptions.push(saveDisposable);
     }),
-    vscode.commands.registerCommand("mpyWorkbench.openFileFromLocal", async (node: Esp32Node) => {
+    vscode.commands.registerCommand("mpyWorkbench.openFileFromLocal", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node) return;
       if (node?.kind !== "file") return;
       const abs = deviceToLocalAbs(node.path);
       if (!abs) { vscode.window.showErrorMessage("No workspace folder open"); return; }
@@ -1299,7 +1410,9 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showErrorMessage(`File not found in local workspace: ${abs}`);
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.syncFileLocalToBoard", async (node: Esp32Node) => {
+    vscode.commands.registerCommand("mpyWorkbench.syncFileLocalToBoard", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node) return;
       if (node?.kind !== "file") return;
       const abs = deviceToLocalAbs(node.path);
       if (!abs) { vscode.window.showErrorMessage("No workspace folder open"); return; }
@@ -1319,7 +1432,9 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showErrorMessage(`Sync failed: ${err?.message ?? String(err)}`);
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.syncFileBoardToLocal", async (node: Esp32Node) => {
+    vscode.commands.registerCommand("mpyWorkbench.syncFileBoardToLocal", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node) return;
       if (node?.kind !== "file") return;
       const abs = deviceToLocalAbs(node.path);
       if (!abs) { vscode.window.showErrorMessage("No workspace folder open"); return; }
@@ -1334,13 +1449,17 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showErrorMessage(`Sync failed: ${err?.message ?? String(err)}`);
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.delete", async (node: Esp32Node) => {
+    vscode.commands.registerCommand("mpyWorkbench.delete", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node) return;
       if (!node) return;
       const ok = await vscode.window.showWarningMessage(`Delete ${node.path} from board?`, { modal: true }, "Delete");
       if (ok !== "Delete") return;
       await deleteFromBoardWithProgress(node);
     }),
-    vscode.commands.registerCommand("mpyWorkbench.deleteBoardAndLocal", async (node: Esp32Node) => {
+    vscode.commands.registerCommand("mpyWorkbench.deleteBoardAndLocal", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node) return;
       if (!node) return;
       const ok = await vscode.window.showWarningMessage(`Delete ${node.path} from board AND local workspace?`, { modal: true }, "Delete");
       if (ok !== "Delete") return;
@@ -1355,6 +1474,7 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.commands.registerCommand("mpyWorkbench.newFileInTree", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node, false);
       const baseDevice = node ? (node.kind === "dir" ? node.path : path.posix.dirname(node.path)) : "/";
       const newName = await vscode.window.showInputBox({
         prompt: `New file name (in ${baseDevice})`,
@@ -1384,6 +1504,7 @@ export function activate(context: vscode.ExtensionContext) {
       localFilesTree.refreshTree();
     }),
     vscode.commands.registerCommand("mpyWorkbench.newFolderInTree", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node, false);
       const baseDevice = node ? (node.kind === "dir" ? node.path : path.posix.dirname(node.path)) : "/";
       const newName = await vscode.window.showInputBox({
         prompt: `New folder name (in ${baseDevice})`,
@@ -1403,7 +1524,9 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showErrorMessage(`Error creating folder: ${err?.message ?? err}`);
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.renameNode", async (node: Esp32Node) => {
+    vscode.commands.registerCommand("mpyWorkbench.renameNode", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node) return;
       if (!node) return;
       const oldPath = node.path;
       const base = path.posix.dirname(oldPath);
@@ -1437,51 +1560,61 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.window.showInformationMessage(`Renamed: ${oldPath} → ${newPath}`);
     })
   );
-  // Auto-upload on save: if file is inside a workspace, push to device path mapped by mpyWorkbench.rootPath
+  /**
+   * Auto-upload on save: if the file is inside a workspace, push it to the board path
+   * mapped by mpyWorkbench.rootPath. Returns once the upload finished or failed.
+   * `quiet` (used by Run file) skips the "Board busy" prompt: Run file checks the
+   * board copy itself right after and offers to upload it.
+   */
+  async function autoUploadSaved(doc: vscode.TextDocument, quiet = false): Promise<void> {
+    const ws = vscode.workspace.getWorkspaceFolder(doc.uri);
+    if (!ws) return;
+    // Only create .mpy-workbench directory if workspace is initialized
+    const initialized = await isLocalSyncInitialized();
+    if (!initialized) return;
+    // ensure project config folder exists
+await ensureMpyWorkbenchDir(ws.uri.fsPath);
+    const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath);
+    if (!enabled) {
+      const now = Date.now();
+      if (now - lastLocalOnlyNotice > 5000) {
+        vscode.window.setStatusBarMessage("Board: Auto sync disabled — saved locally only (workspace)", 3000);
+        lastLocalOnlyNotice = now;
+      }
+      return; // save locally only
+    }
+    const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
+    const rel = syncRelative(getSyncRoot(ws), doc.uri.fsPath);
+    if (!rel) return; // outside mpyWorkbench.localRoot: nothing to upload
+    try {
+      const matcher = await createIgnoreMatcher(ws.uri.fsPath);
+      if (matcher(rel, false)) {
+        // Skip auto-upload for ignored files
+        return;
+      }
+    } catch {}
+    const deviceDest = toDevicePath(rel, rootPath);
+    try {
+      await withAutoSuspend(() => mp.cpToDevice(doc.uri.fsPath, deviceDest));
+      tree.addNode(deviceDest, false);
+      pending.remove(deviceDest);
+    }
+    catch (e) {
+      log.error(`Auto-upload failed for ${rel}:`, e);
+      // Keep the change so it reaches the board later instead of being lost
+      pending.add({ localPath: doc.uri.fsPath, devicePath: deviceDest, rel });
+      if (quiet) return;
+      const choice = await vscode.window.showWarningMessage(
+        `Board busy: ${rel} was saved locally and will be uploaded before the next Run file or after Stop.`,
+        "Upload now"
+      );
+      if (choice === "Upload now") await flushPendingUploads(true);
+    }
+  }
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument(async (doc) => {
-      const ws = vscode.workspace.getWorkspaceFolder(doc.uri);
-      if (!ws) return;
-      // Only create .mpy-workbench directory if workspace is initialized
-      const initialized = await isLocalSyncInitialized();
-      if (!initialized) return;
-      // ensure project config folder exists
-  await ensureMpyWorkbenchDir(ws.uri.fsPath);
-      const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath);
-      if (!enabled) {
-        const now = Date.now();
-        if (now - lastLocalOnlyNotice > 5000) {
-          vscode.window.setStatusBarMessage("Board: Auto sync disabled — saved locally only (workspace)", 3000);
-          lastLocalOnlyNotice = now;
-        }
-        return; // save locally only
-      }
-      const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
-      const rel = syncRelative(getSyncRoot(ws), doc.uri.fsPath);
-      if (!rel) return; // outside mpyWorkbench.localRoot: nothing to upload
-      try {
-        const matcher = await createIgnoreMatcher(ws.uri.fsPath);
-        if (matcher(rel, false)) {
-          // Skip auto-upload for ignored files
-          return;
-        }
-      } catch {}
-      const deviceDest = toDevicePath(rel, rootPath);
-      try {
-        await withAutoSuspend(() => mp.cpToDevice(doc.uri.fsPath, deviceDest));
-        tree.addNode(deviceDest, false);
-        pending.remove(deviceDest);
-      }
-      catch (e) {
-        log.error(`Auto-upload failed for ${rel}:`, e);
-        // Keep the change so it reaches the board later instead of being lost
-        pending.add({ localPath: doc.uri.fsPath, devicePath: deviceDest, rel });
-        const choice = await vscode.window.showWarningMessage(
-          `Board busy: ${rel} was saved locally and will be uploaded before the next Run file or after Stop.`,
-          "Upload now"
-        );
-        if (choice === "Upload now") await flushPendingUploads(true);
-      }
+      if (savedByRun.delete(doc.uri.toString())) return;
+      await autoUploadSaved(doc);
     }),
     vscode.window.onDidCloseTerminal((terminal) => {
       if (terminal.name === "ESP32 REPL") {

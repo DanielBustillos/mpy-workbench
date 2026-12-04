@@ -1,10 +1,8 @@
 import * as vscode from "vscode";
-import { execFile } from "node:child_process";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import * as mp from "./mpremote";
-import { getMpremoteExecOptions } from "./mpremote";
 import { getPythonPath } from "./pythonInterpreter";
 import { buildCommandLine, detectShellKind } from "./shellQuote";
 import { log } from "./logger";
@@ -98,7 +96,9 @@ export async function serialSendCtrlC(): Promise<void> {
 }
 
 export async function stop(): Promise<void> {
-  await autoStopIfEnabled();
+  // Always free the port held by "Run file" first: on Windows the port is exclusive
+  // and there is no direct serial write, so the interrupt below needs it.
+  await abortRunFileTerminal();
   // Use the robust interrupt and reset function
   try {
     await robustInterruptAndReset();
@@ -108,8 +108,12 @@ export async function stop(): Promise<void> {
   }
 }
 
+/**
+ * Soft reset (Ctrl-C, Ctrl-D). A reset replaces whatever is running, so the program
+ * started by "Run file" is stopped first instead of failing on a busy port.
+ */
 export async function softReset(): Promise<void> {
-  await autoStopIfEnabled();
+  await abortRunFileTerminal();
   // If REPL terminal is open, prefer sending through it to avoid port conflicts
   if (isReplOpen()) {
     try {
@@ -119,27 +123,31 @@ export async function softReset(): Promise<void> {
       term.sendText("\x02", false); // Ctrl-B (friendly REPL)
       await new Promise(r => setTimeout(r, 80));
       term.sendText("\x04", false); // Ctrl-D (soft reset)
-      vscode.window.showInformationMessage("Board: Soft reset sent via ESP32 REPL");
+      boardNotice("Board: soft reset (via REPL)");
       return;
     } catch {
-      // fall back to mpremote below
+      // fall back to the serial port below
     }
   }
+  const devicePort = getConfiguredDevice();
+  if (!devicePort) {
+    vscode.window.showErrorMessage("Soft reset: select a specific serial port first (not 'auto').");
+    return;
+  }
+  try {
+    await sendInterrupt(devicePort, false);
+    await sendSoftReset(devicePort);
+    boardNotice(`Board: soft reset (${devicePort})`);
+  } catch (error: any) {
+    // sendSoftReset already showed the error
+    log.error(`softReset failed: ${error?.message ?? error}`);
+  }
+}
 
-  // Use mpremote connect with explicit port
-  const device = getConfiguredDevice() ?? "auto";
-  const pythonPath = await getPythonPath(vscode.workspace.workspaceFolders?.[0]);
-  const opts = getMpremoteExecOptions();
-  await new Promise<void>((resolve) => {
-    execFile(pythonPath, ["-m", "mpremote", "connect", device, "reset"], opts, (error: any, stdout: any, stderr: any) => {
-      if (error) {
-        vscode.window.showErrorMessage(`Board: Soft reset failed: ${stderr || error.message}`);
-      } else {
-        vscode.window.showInformationMessage(`Board: Soft reset sent via mpremote (${device})`);
-      }
-      resolve();
-    });
-  });
+/** Short confirmation in the status bar (and the log) instead of a pop-up per step. */
+function boardNotice(message: string): void {
+  log.info(message);
+  vscode.window.setStatusBarMessage(message, 4000);
 }
 
 /** Called after "Run file" uploaded the file, so the views can catch up. */
@@ -218,7 +226,7 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
     }
   }
 
-  const cmd = await buildMpremoteTerminalCommand(["connect", device, "exec", buildBoardRunCode(rel, devicePath, rootPath)]);
+  const cmd = await buildMpremoteTerminalCommand(["connect", device, "exec", buildBoardRunCode(devicePath, path.relative(ws.uri.fsPath, filePath).split(path.sep).join("/"))]);
 
   if (runFileTerminal) {
     const alive = vscode.window.terminals.some(t => t === runFileTerminal);
@@ -404,32 +412,17 @@ function resolveDevicePort(port?: string): string {
   return device;
 }
 
-async function warnIfUnhealthy(devicePort: string): Promise<void> {
-  try {
-    const health = await mp.healthCheck(devicePort);
-    if (!health.healthy) {
-      log.warn(`Device at ${devicePort} is not healthy, proceeding anyway`);
-      vscode.window.showWarningMessage(`Device at ${devicePort} may not be responding properly.`);
-    } else {
-      log.debug(`Device at ${devicePort} is healthy (response time: ${health.responseTime}ms)`);
-    }
-  } catch (error) {
-    log.warn(`Health check failed for ${devicePort}, proceeding:`, error);
-  }
-}
-
 /** Send Ctrl-C twice: direct serial write first, mpremote as fallback. Returns true on success. */
 async function sendInterrupt(devicePort: string, throwOnFailure: boolean): Promise<boolean> {
   try {
     await writeRawToSerialPort(devicePort, Buffer.from([0x03, 0x03]));
     log.debug(`Interrupt written directly to ${devicePort}`);
-    vscode.window.showInformationMessage(`Board: Interrupt sent to ${devicePort}`);
     return true;
   } catch (error) {
     log.debug(`Direct serial interrupt failed (${error}), trying mpremote`);
     try {
       await mp.runMpremote(["connect", devicePort, "exec", "--no-follow", "import sys; sys.stdin.write(b'\\x03\\x03')"]);
-      vscode.window.showInformationMessage(`Board: Interrupt sent via mpremote to ${devicePort}`);
+      log.debug(`Interrupt sent via mpremote to ${devicePort}`);
       return true;
     } catch (error2) {
       const msg = `Board: Interrupt failed for ${devicePort}: direct write error: ${error}, mpremote error: ${error2}`;
@@ -441,17 +434,17 @@ async function sendInterrupt(devicePort: string, throwOnFailure: boolean): Promi
   }
 }
 
-/** Send Ctrl-D (soft reset): direct serial write first, `mpremote reset` as fallback. */
+/** Send Ctrl-D (soft reset): direct serial write first, `mpremote soft-reset` as fallback. */
 async function sendSoftReset(devicePort: string): Promise<void> {
   try {
     await writeRawToSerialPort(devicePort, Buffer.from([0x04]));
     log.debug(`Soft reset written directly to ${devicePort}`);
-    vscode.window.showInformationMessage(`Board: Soft reset sent to ${devicePort}`);
   } catch (error) {
-    log.debug(`Direct serial reset failed (${error}), trying mpremote reset`);
+    log.debug(`Direct serial reset failed (${error}), trying mpremote soft-reset`);
     try {
-      await mp.runMpremote(["connect", devicePort, "reset"]);
-      vscode.window.showInformationMessage(`Board: Soft reset sent via mpremote to ${devicePort}`);
+      // `mpremote reset` is a hard reset (machine.reset()); soft-reset is Ctrl-D
+      await mp.runMpremote(["connect", devicePort, "soft-reset"]);
+      log.debug(`Soft reset sent via mpremote to ${devicePort}`);
     } catch (error2) {
       const msg = `Board: Soft reset failed for ${devicePort}: direct write error: ${error}, mpremote error: ${error2}`;
       log.error(msg);
@@ -461,16 +454,18 @@ async function sendSoftReset(devicePort: string): Promise<void> {
   }
 }
 
+// No health check first: it opened the port with mpremote, which fails while a
+// program holds it, and showed "may not be responding properly" on every Stop.
 export async function robustInterrupt(port?: string): Promise<void> {
   const devicePort = resolveDevicePort(port);
-  await warnIfUnhealthy(devicePort);
   await sendInterrupt(devicePort, true);
+  boardNotice(`Board: interrupt sent (${devicePort})`);
 }
 
 export async function robustInterruptAndReset(port?: string): Promise<void> {
   const devicePort = resolveDevicePort(port);
-  await warnIfUnhealthy(devicePort);
   // Continue to the reset even if the interrupt fails.
   await sendInterrupt(devicePort, false);
   await sendSoftReset(devicePort);
+  boardNotice(`Board: stopped (${devicePort})`);
 }
