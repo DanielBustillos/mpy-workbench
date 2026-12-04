@@ -182,13 +182,19 @@
         "command": "mpyWorkbench.runActiveFile",
         "title": "Run file",
         "category": "MPY Workbench",
-        "icon": "$(play)"
+        "icon": {
+          "light": "./media/run-green.svg",
+          "dark": "./media/run-green.svg"
+        }
       },
       {
         "command": "mpyWorkbench.stop",
         "title": "Stop (Ctrl-C/A/D)",
         "category": "MPY Workbench",
-        "icon": "$(debug-stop)"
+        "icon": {
+          "light": "./media/stop-red.svg",
+          "dark": "./media/stop-red.svg"
+        }
       },
       {
         "command": "mpyWorkbench.softReset",
@@ -555,6 +561,21 @@
           "command": "mpyWorkbench.stop",
           "when": "resourceLangId == python && mpyWorkbench.hasPort && (mpyWorkbench.running || !config.mpyWorkbench.boardLink)",
           "group": "navigation@1"
+        },
+        {
+          "command": "mpyWorkbench.openRepl",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort",
+          "group": "navigation@2"
+        },
+        {
+          "command": "mpyWorkbench.softReset",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort",
+          "group": "navigation@3"
+        },
+        {
+          "command": "mpyWorkbench.serialSendCtrlC",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort",
+          "group": "navigation@4"
         }
       ]
     },

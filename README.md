@@ -103,7 +103,7 @@ The board item in the status bar (for example `usbmodem101 ●○`) shows the po
 | `●●` (red) | Upload failed. Hover for the reason; the file is kept as pending |
 | crossed-out sync icon | Auto-sync is off |
 
-With a port selected, Python files also get **▶ Run file** and **■ Stop** buttons at the top right of the editor.
+With a port selected, Python files also get the board buttons at the top right of the editor: a green **▶ Run file** (the gray ▶ belongs to the Python extension and runs the file on your computer), **Open REPL**, **Soft Reset** and **Interrupt**. While a program runs, ▶ turns into a red **■ Stop**.
 
 **Changes saved while the board is busy** (for example while a program started with **Run file** holds the port) are never lost. They show up as **MPY: N pending** and are uploaded before the next **Run file**, after **Stop**, or when you click the item.
 

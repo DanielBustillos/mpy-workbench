@@ -2,7 +2,7 @@
 
 ## [Sin publicar]
 ### Cambiado
-- **Botones ▶ Run file y ■ Stop arriba del editor**: con un puerto elegido, los archivos Python tienen los botones en la barra de título del editor, como en Thonny. Mientras corre un programa, ▶ cambia a ■.
+- **Botones de la placa arriba del editor**: con un puerto elegido, los archivos Python tienen en la barra de título del editor Run file (▶ verde, para no confundirlo con el ▶ de la extensión de Python, que corre el archivo en la computadora), Open REPL, Soft Reset e Interrupt, los mismos de Board Actions. Mientras corre un programa, ▶ cambia a ■ rojo (Stop).
 - **Un solo indicador de la placa en la barra de estado**: en lugar de "MPY: AutoSync ON/OFF" y "MPY: Cancel", un elemento muestra el puerto (`usbmodem101`), qué hace la placa (`▶ running`, `REPL`, un ícono girando mientras hay una operación) y los dos puntos del auto-sync (o un ícono tachado si está apagado). Sin puerto dice "MPY: Select board". Al darle clic abre un menú con Run file, Stop, Open REPL, Soft Reset, prender o apagar el auto-sync (o inicializar el proyecto), subir pendientes, cancelar tareas, elegir puerto, soltar el puerto, elegir Python y ver el log. "MPY: N pending" sigue aparte.
 
 ## [0.4.1] - 2026-12-04
