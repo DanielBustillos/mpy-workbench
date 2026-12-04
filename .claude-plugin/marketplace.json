@@ -8,6 +8,7 @@
   "plugins": [
     {
       "name": "mpy-workbench",
+      "displayName": "MPY Workbench",
       "source": "./plugin",
       "description": "Run, upload and debug MicroPython on an ESP32, Raspberry Pi Pico or other board over USB."
     }
