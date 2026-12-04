@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MPY Workbench: MicroPython in VS Code and Claude</title>
+<title>MPY Workbench: Claude and VS Code for MicroPython boards</title>
 <meta name="description" content="Work on your MicroPython board as if it were a local folder. A VS Code extension, a Claude Code plugin and an MCP server for ESP32, Raspberry Pi Pico and other boards.">
-<meta property="og:title" content="MPY Workbench: MicroPython in VS Code and Claude">
-<meta property="og:description" content="Save in VS Code and the board already has it. Or let Claude write, run and debug the code on your board.">
+<meta property="og:title" content="MPY Workbench: Claude, wired to your MicroPython board">
+<meta property="og:description" content="Claude writes the code, runs it on your ESP32 or Pico and reads the traceback itself. Or save in VS Code and the board already has it.">
 <meta property="og:image" content="https://danielbustillos.github.io/mpy-workbench/img/logo.png">
 <meta name="theme-color" content="#11100e">
 <link rel="icon" href="img/logo.png">
@@ -61,7 +61,7 @@ code,pre,.mono{font-family:var(--mono)}
 .hero{background:var(--pcb);color:var(--on-pcb);position:relative}
 .hero .wrap{display:grid;grid-template-columns:1.08fr .92fr;gap:56px;align-items:center;padding-top:76px;padding-bottom:92px}
 @media (max-width:920px){.hero .wrap{grid-template-columns:minmax(0,1fr);gap:40px;padding-top:56px}}
-h1{font:700 clamp(54px,7.4vw,96px)/.9 var(--cond);letter-spacing:-.02em;margin:0 0 22px}
+h1{font:700 clamp(44px,5.6vw,74px)/.98 var(--cond);letter-spacing:-.015em;margin:0 0 22px;max-width:640px}
 .lead{color:var(--on-pcb2);font-size:clamp(17px,1.75vw,19.5px);max-width:560px}
 .entries{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;max-width:600px;margin-top:28px}
 .el{display:flex;align-items:center;gap:8px;font:600 12.5px var(--mono);letter-spacing:.04em;color:var(--on-pcb);margin-bottom:6px}
@@ -75,7 +75,7 @@ h1{font:700 clamp(54px,7.4vw,96px)/.9 var(--cond);letter-spacing:-.02em;margin:0
 .tblock dd{font-size:14.5px;line-height:1.45;color:var(--on-pcb)}
 @media (max-width:560px){.tblock{grid-template-columns:1fr}.tblock div{border-right:0!important;border-bottom:1px solid #2f2a21!important}.tblock div:last-child{border-bottom:0!important}}
 .hero .code.cmd{max-width:600px;margin:0;background:#090807;border:1px solid #3a3428}
-.code.cmd pre::before{content:"$ ";color:#7f7765}
+.code.cmd:not(.slash) pre::before{content:"$ ";color:#7f7765}
 .alt{margin-top:12px;font:13px var(--mono);color:var(--on-pcb-mute)}
 .alt a{color:var(--on-pcb);text-underline-offset:3px;text-decoration-color:#5a5140}
 .alt a:hover{color:var(--gold-hi);text-decoration-color:var(--gold-hi)}
@@ -136,6 +136,17 @@ h1{font:700 clamp(54px,7.4vw,96px)/.9 var(--cond);letter-spacing:-.02em;margin:0
 .tbl .pin{font:600 13px var(--mono);color:var(--red)}
 .tbl code{font-size:14px;color:var(--gold);font-weight:600}
 @media (max-width:600px){.tbl td:first-child{white-space:normal}}
+
+/* without / with */
+.tbl.vs td:first-child{font-weight:600}
+.tbl.vs td:nth-child(2){color:var(--mute)}
+.tbl.vs td:nth-child(3){color:var(--ink)}
+.tbl.vs th:nth-child(3){color:var(--gold)}
+@media (max-width:600px){.tbl.vs{font-size:14px}.tbl.vs td,.tbl.vs th{padding-right:10px}}
+/* example prompts */
+.prompts{list-style:none;display:grid;gap:10px}
+.prompts li{background:var(--card);border:1px solid var(--rule);border-left:3px solid var(--gold-hi);padding:12px 16px;color:var(--ink);font-size:15.5px}
+.prompts .k{display:block;font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--red);margin-bottom:2px}
 
 /* quick start */
 .qs{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:44px;align-items:start}
@@ -230,8 +241,8 @@ footer a:hover{color:var(--gold-hi)}
   <div class="wrap">
     <a class="id" href="#top"><img src="img/logo.png" alt="">MPY Workbench <small>/ MicroPython workbench</small></a>
     <nav aria-label="Sections">
-      <a href="#vscode" class="opt">VS Code</a>
       <a href="#claude" class="opt">Claude</a>
+      <a href="#vscode" class="opt">VS Code</a>
       <a href="#install">Install</a>
       <a href="https://github.com/DanielBustillos/mpy-workbench">GitHub</a>
     </nav>
@@ -241,13 +252,14 @@ footer a:hover{color:var(--gold-hi)}
 <header class="hero" id="top">
   <div class="wrap">
     <div>
-      <h1>MPY Workbench</h1>
-      <p class="lead">MicroPython on a real board, from VS Code or from Claude. In VS Code, save a file and it's on the board with the program restarted. In Claude, say what the board should do: it writes the code, runs it on the board and fixes it from the traceback.</p>
+      <h1>Claude, wired to your MicroPython board.</h1>
+      <p class="lead">Claude writes the code, runs it on the ESP32 or Pico plugged into your computer, and reads the traceback itself. If you'd rather type the code yourself, the VS Code extension puts every saved file on the board.</p>
       <div class="entries">
+        <div class="entry"><div class="el">Claude Code <small>plugin: board tools, MicroPython skill, auto-upload</small></div><div class="code cmd slash"><pre>/plugin marketplace add DanielBustillos/mpy-workbench
+/plugin install mpy-workbench@mpy-workbench</pre></div></div>
         <div class="entry"><div class="el">VS Code <small>extension</small></div><div class="code cmd"><pre>code --install-extension DanielBucam.mpy-workbench</pre></div></div>
-        <div class="entry"><div class="el">Claude Code <small>board tools</small></div><div class="code cmd"><pre>claude mcp add mpy-workbench -- uvx mpy-workbench mcp</pre></div></div>
       </div>
-      <p class="alt"><a href="vscode:extension/DanielBucam.mpy-workbench">Open in VS Code</a> · <a href="#install-claude">Full Claude plugin</a> · <a href="#install">Claude Desktop &amp; others</a> · <a href="https://github.com/DanielBustillos/mpy-workbench">Source</a></p>
+      <p class="alt"><a href="#install-desktop">Claude Desktop</a> · <a href="#install-mcp">Cursor &amp; other MCP clients</a> · <a href="vscode:extension/DanielBucam.mpy-workbench">Open in VS Code</a> · <a href="https://github.com/DanielBustillos/mpy-workbench">Source</a></p>
       <dl class="tblock">
         <div><dt>Boards</dt><dd>ESP32, Raspberry Pi Pico, any MicroPython board on USB</dd></div>
         <div><dt>Shared board</dt><dd>VS Code and Claude can use it at the same time</dd></div>
@@ -258,61 +270,32 @@ footer a:hover{color:var(--gold-hi)}
     <figure class="board">
       <svg viewBox="0 0 480 400" role="img" aria-labelledby="board-t"><title id="board-t">A MicroPython board. The pins on the left are labeled with what the VS Code extension does (save, run, stop, REPL); the pins on the right with what Claude does through MCP (diff, sync, upload)</title><defs><filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs><rect x="40" y="40" width="400" height="330" rx="16" fill="#0a0908" stroke="#3a3326" stroke-width="2"/><rect x="52" y="52" width="376" height="306" rx="10" fill="none" stroke="#221e17"/><circle cx="66" cy="66" r="9" fill="#d4a95a"/><circle cx="66" cy="66" r="4.5" fill="#11100e"/><circle cx="414" cy="66" r="9" fill="#d4a95a"/><circle cx="414" cy="66" r="4.5" fill="#11100e"/><circle cx="66" cy="344" r="9" fill="#d4a95a"/><circle cx="66" cy="344" r="4.5" fill="#11100e"/><circle cx="414" cy="344" r="9" fill="#d4a95a"/><circle cx="414" cy="344" r="4.5" fill="#11100e"/><rect x="205" y="24" width="70" height="32" rx="9" fill="#8f8c85" stroke="#c9c5bb"/><rect x="216" y="35" width="48" height="10" rx="5" fill="#2b2a27"/><path d="M232 142V56M248 142V56" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><rect x="170" y="158" width="10" height="4" fill="#d4a95a"/><rect x="300" y="158" width="10" height="4" fill="#d4a95a"/><rect x="186" y="140" width="4" height="10" fill="#d4a95a"/><rect x="186" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="172" width="10" height="4" fill="#d4a95a"/><rect x="300" y="172" width="10" height="4" fill="#d4a95a"/><rect x="200" y="140" width="4" height="10" fill="#d4a95a"/><rect x="200" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="186" width="10" height="4" fill="#d4a95a"/><rect x="300" y="186" width="10" height="4" fill="#d4a95a"/><rect x="214" y="140" width="4" height="10" fill="#d4a95a"/><rect x="214" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="200" width="10" height="4" fill="#d4a95a"/><rect x="300" y="200" width="10" height="4" fill="#d4a95a"/><rect x="228" y="140" width="4" height="10" fill="#d4a95a"/><rect x="228" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="214" width="10" height="4" fill="#d4a95a"/><rect x="300" y="214" width="10" height="4" fill="#d4a95a"/><rect x="242" y="140" width="4" height="10" fill="#d4a95a"/><rect x="242" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="228" width="10" height="4" fill="#d4a95a"/><rect x="300" y="228" width="10" height="4" fill="#d4a95a"/><rect x="256" y="140" width="4" height="10" fill="#d4a95a"/><rect x="256" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="242" width="10" height="4" fill="#d4a95a"/><rect x="300" y="242" width="10" height="4" fill="#d4a95a"/><rect x="270" y="140" width="4" height="10" fill="#d4a95a"/><rect x="270" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="256" width="10" height="4" fill="#d4a95a"/><rect x="300" y="256" width="10" height="4" fill="#d4a95a"/><rect x="284" y="140" width="4" height="10" fill="#d4a95a"/><rect x="284" y="270" width="4" height="10" fill="#d4a95a"/><rect x="180" y="150" width="120" height="120" rx="6" fill="#1d1b18" stroke="#3a352b"/><circle cx="193" cy="163" r="3" fill="#4a4438"/><text x="240" y="208" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="17" font-weight="600" fill="#e9e2d2">MPY</text><text x="240" y="228" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="10.5" fill="#8d8574">µPython</text><path d="M170 160H164L108 104H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 174H164L124 134H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 188H164L140 164H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 202H164L156 194H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 160H316L372 104H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 174H316L356 134H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 188H316L340 164H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 202H316L324 194H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><rect x="92" y="96" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="104" r="3.5" fill="#11100e"/><text x="86" y="108" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">SAVE</text><rect x="92" y="126" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="134" r="3.5" fill="#11100e"/><text x="86" y="138" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">RUN</text><rect x="92" y="156" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="164" r="3.5" fill="#11100e"/><text x="86" y="168" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">STOP</text><rect x="92" y="186" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="194" r="3.5" fill="#11100e"/><text x="86" y="198" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">REPL</text><circle cx="100" cy="224" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="224" r="3.5" fill="#11100e"/><text x="86" y="228" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">GND</text><circle cx="100" cy="254" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="254" r="3.5" fill="#11100e"/><text x="86" y="258" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">3V3</text><circle cx="100" cy="284" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="284" r="3.5" fill="#11100e"/><text x="86" y="288" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">TX</text><circle cx="100" cy="314" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="314" r="3.5" fill="#11100e"/><text x="86" y="318" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">RX</text><rect x="372" y="96" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="104" r="3.5" fill="#11100e"/><text x="394" y="108" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">MCP</text><rect x="372" y="126" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="134" r="3.5" fill="#11100e"/><text x="394" y="138" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">DIFF</text><rect x="372" y="156" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="164" r="3.5" fill="#11100e"/><text x="394" y="168" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">SYNC</text><rect x="372" y="186" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="194" r="3.5" fill="#11100e"/><text x="394" y="198" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">UPLD</text><circle cx="380" cy="224" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="224" r="3.5" fill="#11100e"/><text x="394" y="228" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">RST</text><circle cx="380" cy="254" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="254" r="3.5" fill="#11100e"/><text x="394" y="258" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">EN</text><circle cx="380" cy="284" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="284" r="3.5" fill="#11100e"/><text x="394" y="288" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">5V</text><circle cx="380" cy="314" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="314" r="3.5" fill="#11100e"/><text x="394" y="318" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">IO0</text><text x="100" y="86" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="9.5" font-weight="600" letter-spacing="1.5" fill="#d4a95a">VS CODE</text><text x="380" y="86" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="9.5" font-weight="600" letter-spacing="1.5" fill="#d4a95a">CLAUDE</text><g class="led led-a"><rect x="296" y="72" width="12" height="7" rx="1.5" fill="#e0483a" filter="url(#glow)"/><rect x="296" y="72" width="12" height="7" rx="1.5" fill="#ff6a5a"/></g><g class="led led-b"><rect x="318" y="72" width="12" height="7" rx="1.5" fill="#d4a95a" filter="url(#glow)"/><rect x="318" y="72" width="12" height="7" rx="1.5" fill="#f5cf86"/></g><text x="302" y="94" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="#8d8574">TX</text><text x="324" y="94" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="#8d8574">RX</text><text x="240" y="318" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="11.5" letter-spacing="3" fill="#8d8574">MPY WORKBENCH</text><text x="240" y="336" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="9" letter-spacing="2" fill="#5d574b">MIT · OPEN SOURCE</text></svg>
 
-      <figcaption>Pinout: VS Code on the left, Claude on the right.</figcaption>
+      <figcaption>Pinout: VS Code on the left, Claude on the right. Both reach the board through one port.</figcaption>
     </figure>
   </div>
   <div class="edge"></div>
 </header>
 
 <main>
-<section class="sec" id="vscode">
-  <div class="wrap cols">
-    <div class="rail"><div class="n">01</div><h2>VS Code extension</h2></div>
-    <div>
-      <p class="big">The project and the board stay as one folder.</p>
-      <p class="intro">You work locally, with your editor, your extensions and Git. The board follows: save a file and it's on the board. Unplug it and keep coding; plug it back in and it catches up.</p>
-
-      <figure class="fig">
-        <div class="frame"><img src="img/run-file.gif" alt="Run file runs the current file on the board and shows its output" width="960" height="591"></div>
-        <figcaption><b>Fig. 1</b> ▶ Run file runs the current file on the board and shows its output.</figcaption>
-      </figure>
-
-      <div class="sub-h">Features</div>
-      <ul class="feats">
-        <li><b>Save is all it takes.</b> With auto-sync on, every save puts the file on the board. A running program restarts with the new version in about half a second.</li>
-        <li><b>See what's on the board.</b> The Files view marks every file against the board:<br><span class="marks"><span><b>✓</b> same</span><span><b>↑</b> not uploaded</span><span><b>≠</b> different</span><span><b>↓</b> only on board</span></span></li>
-        <li><b>Work without the board.</b> Unplug it and keep coding. Plug it back in and it catches up. Nothing is overwritten without asking.</li>
-        <li><b>Run file, Stop, REPL.</b> One click runs the file on the board as <span class="mono">__main__</span>. Tracebacks link to the line. The REPL keeps your program's variables.</li>
-        <li><b>One open connection.</b> The port stays open between actions, so listing files and running code don't reconnect every time.</li>
-        <li><b>Shares the board with Claude.</b> While VS Code holds the port, the Claude plugin goes through it instead of fighting over it.</li>
-        <li><b>Thonny-style keys.</b> <span class="mono">F5</span> runs the current file, <span class="mono">Ctrl+F2</span> stops it.</li>
-        <li><b>No lock-in.</b> Your project is a plain folder; the board work is done by mpremote, MicroPython's own tool.</li>
-      </ul>
-
-      <div class="sub-h">Quick start</div>
-      <div class="qs">
-        <ol class="steps">
-          <li><b>Install mpremote</b><span>1.26 or newer: <span class="ic">pip install -U mpremote</span>. The extension can do it for you.</span></li>
-          <li><b>Pick your board</b><span>Plug it in, click <b style="display:inline">MPY: Select board</b> in the status bar and choose its port.</span></li>
-          <li><b>Open your project</b><span>Any folder with <span class="mono">.py</span> files. Click <b style="display:inline">▶ Run file</b> at the top of the editor.</span></li>
-          <li><b>Turn on auto-sync</b><span>From then on, every save updates the board by itself.</span></li>
-        </ol>
-        <figure class="fig">
-          <div class="frame"><img src="img/sync.gif" alt="New files are uploaded to the board" width="1000" height="619" loading="lazy"></div>
-          <figcaption><b>Fig. 2</b> New files go to the board by themselves.</figcaption>
-        </figure>
-      </div>
-    </div>
-  </div>
-</section>
-
-<div class="wrap" aria-hidden="true"><div class="hdr"><span>J1</span></div></div>
 <section class="sec" id="claude">
   <div class="wrap cols">
-    <div class="rail"><div class="n">02</div><h2>Claude plugin &amp; MCP</h2></div>
+    <div class="rail"><div class="n">01</div><h2>Claude plugin &amp; MCP</h2></div>
     <div>
-      <p class="big">Claude runs your code on the real board.</p>
-      <p class="intro">Describe what the board should do. Claude edits the project, uploads only what changed, runs it, reads the output and the traceback, and fixes it.</p>
+      <p class="big">Claude runs the code on your board and reads what it prints.</p>
+      <p class="intro">A chat window can write MicroPython, but it can't reach your USB port. This plugin gives Claude 12 tools for the board: it uploads the file, runs it, reads the output and the traceback, and edits the line that failed. You describe what the board should do and check the result on your desk.</p>
+
+      <div class="sub-h">Without / with</div>
+      <table class="tbl vs">
+        <thead><tr><th></th><th>Copy-paste loop</th><th>Claude + MPY Workbench</th></tr></thead>
+        <tbody>
+          <tr><td>Running the code</td><td>Paste it into Thonny, press Run</td><td>Claude calls <code>run_file</code> on the board</td></tr>
+          <tr><td>Uploading</td><td>Upload by hand, hope it's the latest copy</td><td>Sent only if the SHA-256 differs; the reply says so</td></tr>
+          <tr><td>An error</td><td>Copy the traceback back into the chat</td><td>The traceback returns to Claude with file and line</td></tr>
+          <tr><td>Which board</td><td>The AI assumes desktop Python</td><td><code>board_info</code>: chip, MicroPython version, free RAM</td></tr>
+          <tr><td>Checking wiring</td><td>Write a throwaway test script</td><td><code>run_code</code>: <span class="mono">machine.I2C(0).scan()</span></td></tr>
+          <tr><td>A loop that never ends</td><td>Ctrl-C it in another window</td><td><code>read_output</code> while it runs, <code>stop</code> when done</td></tr>
+        </tbody>
+      </table>
 
       <div class="session" aria-label="Example session">
         <div class="hd">Example session</div>
@@ -326,16 +309,21 @@ AttributeError: 'module' object has no attribute 'temperature'</span></div>
 temp: 41 °C</div></div></div>
       </div>
 
-      <div class="sub-h">Features</div>
+      <div class="sub-h">Advantages</div>
       <ul class="feats">
-        <li><b>Runs on the real board.</b> <span class="mono">run_file</span> uploads what changed and runs it; the output and the traceback come back to Claude.</li>
-        <li><b>Fixes from the traceback.</b> Claude reads the error, edits the file and runs it again, until the board does what you asked.</li>
-        <li><b>Uploads only what changed.</b> Files are compared by SHA-256. <span class="mono">diff</span> and <span class="mono">sync</span> check the whole project; <span class="mono">.mpyignore</span> keeps files off the board.</li>
-        <li><b>Every edit lands on the board.</b> With the Claude Code plugin, files Claude edits are uploaded as soon as they're saved.</li>
-        <li><b>Long-running programs.</b> Leave a program running, read what it prints later, and stop it when you're done.</li>
-        <li><b>Knows MicroPython.</b> The plugin adds a MicroPython skill, so Claude uses the board's modules instead of desktop Python.</li>
-        <li><b>No VS Code needed.</b> Only Python; mpremote is installed on first use. If VS Code holds the board, Claude goes through it.</li>
-        <li><b>Any MCP client.</b> Claude Code, Claude Desktop (one-click bundle), Cursor, Copilot. Or the same tools from the terminal.</li>
+        <li><b>The traceback comes back to Claude.</b> <span class="mono">run_file</span> returns the output and the traceback, with the project file and line. A traceback also marks the tool result as an error, so a failed run isn't read as normal output.</li>
+        <li><b>It asks the board before it guesses.</b> <span class="mono">board_info</span> reports the chip, MicroPython version, free RAM and flash. <span class="mono">run_code</span> tries a line on the board itself, such as <span class="mono">machine.freq()</span>. Claude works from what your board answers, not from desktop Python.</li>
+        <li><b>No copy, paste or upload step.</b> Claude edits <span class="mono">main.py</span> in your project; <span class="mono">run_file</span> uploads it only if the board's copy differs, and says which happened. With the Claude Code plugin, in a MicroPython project, every file Claude edits goes to the board as soon as it's saved.</li>
+        <li><b>Programs that never end.</b> A blink loop or a sensor logger keeps running after the call returns. Claude reads what it prints later with <span class="mono">read_output</span> and ends it with <span class="mono">stop</span>.</li>
+        <li><b>Quick enough to iterate.</b> On an ESP32-S3, each of the 12 tools answered in under 1.5 s.</li>
+        <li><b>Your board's files are left alone.</b> The board mirrors the project path for path. <span class="mono">sync</span> keeps files that exist only on the board unless you ask it to delete them, and a dry run shows the plan first.</li>
+      </ul>
+
+      <div class="sub-h">Try asking</div>
+      <ul class="prompts">
+        <li><span class="k">Debug</span>"main.py fails with <span class="mono">OSError: [Errno 19]</span> when it reads the sensor. Find out why and fix it."</li>
+        <li><span class="k">Build</span>"Read the potentiometer on pin 4 and set the LED brightness with PWM. Leave it running and show me what it prints."</li>
+        <li><span class="k">Inspect</span>"What's on this board? List the files, show me <span class="mono">boot.py</span> and tell me how much flash is free."</li>
       </ul>
 
       <div class="sub-h">Quick start</div>
@@ -405,26 +393,59 @@ temp: 41 °C</div></div></div>
   </div>
 </section>
 
+<div class="wrap" aria-hidden="true"><div class="hdr"><span>J1</span></div></div>
+<section class="sec" id="vscode">
+  <div class="wrap cols">
+    <div class="rail"><div class="n">02</div><h2>VS Code extension</h2></div>
+    <div>
+      <p class="big">The project and the board stay as one folder.</p>
+      <p class="intro">You work locally, with your editor, your extensions and Git. The board follows: save a file and it's on the board. Unplug it and keep coding; plug it back in and it catches up.</p>
+
+      <figure class="fig">
+        <div class="frame"><img src="img/run-file.gif" alt="Run file runs the current file on the board and shows its output" width="960" height="591"></div>
+        <figcaption><b>Fig. 1</b> ▶ Run file runs the current file on the board and shows its output.</figcaption>
+      </figure>
+
+      <div class="sub-h">Features</div>
+      <ul class="feats">
+        <li><b>Save is all it takes.</b> With auto-sync on, every save puts the file on the board. A running program restarts with the new version in about half a second.</li>
+        <li><b>See what's on the board.</b> The Files view marks every file against the board:<br><span class="marks"><span><b>✓</b> same</span><span><b>↑</b> not uploaded</span><span><b>≠</b> different</span><span><b>↓</b> only on board</span></span></li>
+        <li><b>Work without the board.</b> Unplug it and keep coding. Plug it back in and it catches up. Nothing is overwritten without asking.</li>
+        <li><b>Run file, Stop, REPL.</b> One click runs the file on the board as <span class="mono">__main__</span>. Tracebacks link to the line. The REPL keeps your program's variables.</li>
+        <li><b>One open connection.</b> The port stays open between actions, so listing files and running code don't reconnect every time.</li>
+        <li><b>Shares the board with Claude.</b> While VS Code holds the port, the Claude plugin goes through it instead of fighting over it.</li>
+        <li><b>Thonny-style keys.</b> <span class="mono">F5</span> runs the current file, <span class="mono">Ctrl+F2</span> stops it.</li>
+        <li><b>No lock-in.</b> Your project is a plain folder; the board work is done by mpremote, MicroPython's own tool.</li>
+      </ul>
+
+      <div class="sub-h">Quick start</div>
+      <div class="qs">
+        <ol class="steps">
+          <li><b>Install mpremote</b><span>1.26 or newer: <span class="ic">pip install -U mpremote</span>. The extension can do it for you.</span></li>
+          <li><b>Pick your board</b><span>Plug it in, click <b style="display:inline">MPY: Select board</b> in the status bar and choose its port.</span></li>
+          <li><b>Open your project</b><span>Any folder with <span class="mono">.py</span> files. Click <b style="display:inline">▶ Run file</b> at the top of the editor.</span></li>
+          <li><b>Turn on auto-sync</b><span>From then on, every save updates the board by itself.</span></li>
+        </ol>
+        <figure class="fig">
+          <div class="frame"><img src="img/sync.gif" alt="New files are uploaded to the board" width="1000" height="619" loading="lazy"></div>
+          <figcaption><b>Fig. 2</b> New files go to the board by themselves.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
 <div class="wrap" aria-hidden="true"><div class="hdr"><span>J2</span></div></div>
 <section class="sec" id="install">
   <div class="wrap cols">
     <div class="rail"><div class="n">03</div><h2>Install</h2></div>
     <div>
       <p class="big">Pick where you want it.</p>
-      <p class="intro" style="margin-bottom:40px">The same board, in your editor and in Claude. They can share it: while VS Code holds the port, Claude goes through it.</p>
+      <p class="intro" style="margin-bottom:40px">Claude Code, Claude Desktop, VS Code or any MCP client. They can share the board: while VS Code holds the port, Claude goes through it.</p>
 
       <div class="rows">
-        <div class="row">
-          <div class="lbl"><div class="k">A</div><h3>VS Code</h3><p>The extension</p></div>
-          <div class="body">
-            <p>Install <b>MPY Workbench – MicroPython</b> from the <a href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench">Marketplace</a>, or from the command line:</p>
-            <div class="code"><pre>code --install-extension DanielBucam.mpy-workbench</pre></div>
-            <p class="note">Then run <b>MPY Workbench: Get Started</b> from the Command Palette. Needs VS Code 1.84+ and Python with mpremote 1.26+.</p>
-          </div>
-        </div>
-
         <div class="row" id="install-claude">
-          <div class="lbl"><div class="k">B</div><h3>Claude Code</h3><p>Plugin or MCP server</p></div>
+          <div class="lbl"><div class="k">A</div><h3>Claude Code</h3><p>Plugin or MCP server</p></div>
           <div class="body">
             <p><b>Full plugin</b>: board tools, the MicroPython skill for Claude, and auto-upload of every file Claude edits. Inside Claude Code:</p>
             <div class="code"><pre>/plugin marketplace add DanielBustillos/mpy-workbench
@@ -435,8 +456,8 @@ temp: 41 °C</div></div></div>
           </div>
         </div>
 
-        <div class="row">
-          <div class="lbl"><div class="k">C</div><h3>Claude Desktop</h3><p>One-click bundle</p></div>
+        <div class="row" id="install-desktop">
+          <div class="lbl"><div class="k">B</div><h3>Claude Desktop</h3><p>One-click bundle</p></div>
           <div class="body">
             <p>Download <span class="mono">mpy-workbench-&lt;version&gt;.mcpb</span> from the newest <span class="mono">plugin-v…</span> <a href="https://github.com/DanielBustillos/mpy-workbench/releases">release</a>, open it, pick your project folder and click <b>Install</b>. Claude Desktop sets up Python and mpremote itself.</p>
             <p>Or add it by hand to <span class="mono">claude_desktop_config.json</span>:</p>
@@ -452,7 +473,16 @@ temp: 41 °C</div></div></div>
           </div>
         </div>
 
-        <div class="row">
+        <div class="row" id="install-vscode">
+          <div class="lbl"><div class="k">C</div><h3>VS Code</h3><p>The extension</p></div>
+          <div class="body">
+            <p>Install <b>MPY Workbench – MicroPython</b> from the <a href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench">Marketplace</a>, or from the command line:</p>
+            <div class="code"><pre>code --install-extension DanielBucam.mpy-workbench</pre></div>
+            <p class="note">Then run <b>MPY Workbench: Get Started</b> from the Command Palette. Needs VS Code 1.84+ and Python with mpremote 1.26+.</p>
+          </div>
+        </div>
+
+        <div class="row" id="install-mcp">
           <div class="lbl"><div class="k">D</div><h3>Other MCP clients</h3><p>Cursor, Copilot, …</p></div>
           <div class="body">
             <p>A standard MCP server on stdio, published on <a href="https://pypi.org/project/mpy-workbench/">PyPI</a> and in the official MCP registry as <span class="mono">io.github.DanielBustillos/mpy-workbench</span>:</p>
@@ -465,7 +495,7 @@ temp: 41 °C</div></div></div>
           </div>
         </div>
 
-        <div class="row">
+        <div class="row" id="install-cli">
           <div class="lbl"><div class="k">E</div><h3>Terminal</h3><p>No AI needed</p></div>
           <div class="body">
             <div class="code"><pre><span class="c"># install once</span>
@@ -477,7 +507,7 @@ mpywb diff                  <span class="c"># project vs board</span>
 mpywb sync --dry-run        <span class="c"># what sync would upload</span></pre></div>
           </div>
         </div>
-      
+      </div>
 
       <div class="sub-h">Key characteristics</div>
       <table class="tbl">
@@ -515,10 +545,10 @@ mpywb sync --dry-run        <span class="c"># what sync would upload</span></pre
 <div class="edge top"></div>
 <section class="final">
   <div class="wrap">
-    <h2>Plug in a board. <span>Press save, or ask Claude.</span></h2>
+    <h2>Plug in the board. <span>Tell Claude what it should do.</span></h2>
     <div class="btns">
-      <a class="btn gold" href="vscode:extension/DanielBucam.mpy-workbench">Install for VS Code</a>
-      <a class="btn ghost" href="#install-claude">Add to Claude</a>
+      <a class="btn gold" href="#install-claude">Add to Claude</a>
+      <a class="btn ghost" href="vscode:extension/DanielBucam.mpy-workbench">Install for VS Code</a>
     </div>
   </div>
 </section>
