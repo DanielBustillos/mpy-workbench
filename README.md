@@ -32,24 +32,13 @@ Your project and the board stay as one folder. You work locally, and the board f
 
 ## Get started
 
-1. Install mpremote 1.26 or newer: `pip install -U mpremote`
-2. Plug in your board and click **MPY: Select board** in the status bar.
-3. Open your project folder and a `.py` file.
-4. Click **▶ Run file** at the top of the editor. 🎉
+1. **Install mpremote** (1.26 or newer): `pip install -U mpremote`
+2. **Pick your board:** plug it in, click **MPY: Select board** in the status bar and choose its port.
+3. **Open your project folder** in VS Code, then any `.py` file.
+4. **Run it:** click **▶ Run file** at the top of the editor. **■ Stop** ends it.
+5. **Turn on auto-sync:** click the board in the status bar, then **Turn auto-sync on**. From then on, every save updates the board by itself, and a running program restarts with your change.
 
 For a guided tour, run **MPY Workbench: Get Started**.
-
-## How it compares
-
-| | MPY Workbench | [MicroPico](https://marketplace.visualstudio.com/items?itemName=paulober.pico-w-go) | [Pymakr 2](https://marketplace.visualstudio.com/items?itemName=pycom.pymakr-preview) |
-|---|---|---|---|
-| Made for | Any MicroPython board (tested on ESP32) | Raspberry Pi Pico; ESP32 experimental | Pycom boards |
-| Last update | December 2026 | November 2026 | September 2022 |
-| Saving uploads and restarts | ✅ | — | ✅ (development mode) |
-| Marks and diff against the board | ✅ | — | — |
-| Auto-completion built in | — | ✅ | — |
-
-— means its documentation doesn't mention it (December 2026). Something wrong? [Open an issue](https://github.com/DanielBustillos/mpy-workbench/issues).
 
 ## Learn more
 
