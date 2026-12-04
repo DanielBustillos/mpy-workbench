@@ -44,6 +44,7 @@ import { PendingUploads, PendingUpload } from "./pendingUploads";
 import { SyncIndicator, shortError, uploadFailureMessage } from "./syncIndicator";
 import { needsDownload, needsUpload } from "./batchTransfer";
 import { MIN_COMPRESS_BYTES } from "./compressedUpload";
+import { countSuccess, readReviewState, shouldAskForReview, afterReviewAnswer, REVIEW_URL } from "./reviewPrompt";
 import { createHash } from "node:crypto";
 
 export function activate(context: vscode.ExtensionContext) {
@@ -1566,6 +1567,33 @@ export function activate(context: vscode.ExtensionContext) {
   // code: stop, upload what changed, run it again (needs the board link)
   function programRunning(): boolean {
     return mp.boardLinkEnabled() && mp.currentBoardLink()?.mode === "run" && !!getLastRunFile();
+  }
+
+  // Ask for a Marketplace review once, right after an upload worked, to someone who has
+  // used it for a while (rules in reviewPrompt.ts). Never while a program is running.
+  const REVIEW_KEY = "mpyWorkbench.reviewPrompt";
+  let reviewAskedThisSession = false;
+  context.subscriptions.push(onBoardShaRemembered(() => {
+    const now = Date.now();
+    const s = countSuccess(readReviewState(context.globalState.get(REVIEW_KEY)), now);
+    void context.globalState.update(REVIEW_KEY, s);
+    if (reviewAskedThisSession || context.extensionMode !== vscode.ExtensionMode.Production) return;
+    // The link is to the VS Code Marketplace: not for Cursor, VSCodium and the like
+    if (!vscode.env.appName.startsWith("Visual Studio Code")) return;
+    if (programRunning() || !shouldAskForReview(s, now)) return;
+    reviewAskedThisSession = true;
+    void askForReview();
+  }));
+  async function askForReview(): Promise<void> {
+    const review = "Leave a Review", later = "Later", never = "Don't Ask Again";
+    const pick = await vscode.window.showInformationMessage(
+      "Is MPY Workbench working well for you? A review helps other MicroPython users find it.",
+      review, later, never
+    );
+    const answer = pick === review ? "review" : pick === later ? "later" : pick === never ? "never" : "dismissed";
+    log.info(`Review prompt answered: ${answer}`);
+    await context.globalState.update(REVIEW_KEY, afterReviewAnswer(readReviewState(context.globalState.get(REVIEW_KEY)), answer, Date.now()));
+    if (answer === "review") await vscode.env.openExternal(vscode.Uri.parse(REVIEW_URL));
   }
   const runOnSave = new RunOnSave<{ item: PendingUpload; quiet: boolean }>({
     stop: () => abortRunFileTerminal(),

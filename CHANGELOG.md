@@ -1,5 +1,12 @@
 # Cambios
 
+## [Sin publicar]
+### Añadido
+- **Petición de reseña, una sola vez**: después de 10 subidas exitosas y al menos 3 días de uso, justo después de una subida que funcionó, un aviso pregunta si te está sirviendo y ofrece **Leave a Review** (abre la página de reseñas del Marketplace), **Later** (vuelve a preguntar una sola vez, 2 semanas después) o **Don't Ask Again**. Una ráfaga de subidas (Upload all, Save All) cuenta como una. Nunca sale mientras corre un programa, en modo desarrollo, ni en editores que no son VS Code (Cursor, VSCodium). Se guarda por usuario, no por proyecto.
+
+### Cambiado
+- La ficha del Marketplace y el README dicen lo que distingue a la extensión: trabajar en la placa como si fuera una carpeta local. Se agregaron palabras clave (esp32, micropython, pico, mpremote…) para aparecer en las búsquedas.
+
 ## [0.4.0] - 2026-12-04
 ### Corregido
 - **Clear Device Files avisaba "1 failed" con archivos dentro de carpetas**, y Download all podía intentar bajar nombres que no existen: la lista de archivos de la placa se sacaba del dibujo de `mpremote fs tree`, y un archivo como `lib/util.py` salía como `└── util.py`. Ahora se lee la placa directamente, con rutas completas y tamaños, en una sola llamada.
