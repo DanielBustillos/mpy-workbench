@@ -100,6 +100,29 @@ TOOLS = [
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
     {
+        "name": "diff",
+        "description": (
+            "Compare the project with the board. Without a path: lists files that differ, are only in the project "
+            "or only on the board (rules from .mpyignore). With a path: the line diff between the board copy and the project file."
+        ),
+        "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "Project file to diff (optional)."}, "port": PORT}},
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "sync",
+        "description": (
+            "Make the board match the project folder: upload every file that differs or is missing (checked by SHA-256; "
+            ".mpyignore and .mpy-workbench/.mpyignore are respected). Board-only files are kept unless delete is true. "
+            "Use dry_run first when unsure."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "port": PORT,
+            "delete": {"type": "boolean", "description": "Also delete board files that are not in the project (default false). Ask the user first."},
+            "dry_run": {"type": "boolean", "description": "Only report what would change."},
+        }},
+        "annotations": {"destructiveHint": True, "openWorldHint": False},
+    },
+    {
         "name": "read_file",
         "description": "Read a text file from the board.",
         "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "port": PORT}, "required": ["path"]},
@@ -128,6 +151,10 @@ def call_tool(name, a):
         return tools.tool_upload(a["path"], port, a.get("device_path"))
     if name == "list_files":
         return tools.tool_list_files(a.get("path") or "/", port)
+    if name == "diff":
+        return tools.tool_diff(a.get("path") or None, port)
+    if name == "sync":
+        return tools.tool_sync(port, bool(a.get("delete")), bool(a.get("dry_run")))
     if name == "read_file":
         return tools.tool_read_file(a["path"], port)
     raise KeyError(name)

@@ -5,12 +5,14 @@ VS Code extension, Thonny, a serial monitor) can use the board between calls. A 
 started with run(..., stop_at_timeout=False) keeps running after the port is closed;
 the next operation that needs the REPL stops it with Ctrl-C.
 """
+import contextlib
 import hashlib
 import os
 import time
 
 from . import deps
-from .codegen import clean_traceback, info_code, make_dirs_code, parse_info, split_raw_output
+from .codegen import (clean_traceback, hashes_code, info_code, make_dirs_code, parse_hashes, parse_info,
+                      parse_walk, split_raw_output, walk_code)
 
 # USB vendor IDs of boards and USB-serial chips MicroPython boards use
 KNOWN_VIDS = {
@@ -25,6 +27,11 @@ KNOWN_VIDS = {
     0x2341: "Arduino",
 }
 MAX_OUTPUT = 64 * 1024
+
+# USB-serial bridge chips. On many ESP32 dev boards they drive EN/IO0 from DTR/RTS, and
+# pyserial raises both lines one after the other when it opens the port: the board
+# resets and main.py starts again. Native-USB boards (ESP32-S3, Pico) need DTR to talk.
+BRIDGE_VIDS = {0x10C4, 0x1A86, 0x0403}
 
 
 class BoardError(Exception):
@@ -64,9 +71,9 @@ def _port_error(port, e):
     text = str(e)
     low = text.lower()
     if "busy" in low or "lock" in low or "failed to access" in low or "access is denied" in low or "permission" in low and "denied" in low and os.name == "nt":
-        return ("The port %s is in use by another program. If VS Code with MPY Workbench is open, run "
-                "\"MPY Workbench: Release Serial Port\" there; otherwise close Thonny, a serial monitor or "
-                "another mpremote. (%s)" % (port, text))
+        return ("The port %s is in use by another program. If it is VS Code with MPY Workbench, update the "
+                "extension to 0.4.5 or newer (it then shares the board with this plugin) or run \"MPY Workbench: "
+                "Release Serial Port\" there; otherwise close Thonny, a serial monitor or another mpremote. (%s)" % (port, text))
     if "permission denied" in low:
         return "No permission to open %s. On Linux, add yourself to the dialout group (then log in again). (%s)" % (port, text)
     if "no such file" in low or "could not open port" in low or "filenotfound" in low:
@@ -119,6 +126,49 @@ def _fs_error(path, e):
     return "%s on the board: %s" % (path, e)
 
 
+def _port_vid(port):
+    try:
+        from serial.tools import list_ports as lp
+
+        for p in lp.comports():
+            if p.device == port:
+                return getattr(p, "vid", None)
+    except Exception:
+        pass
+    return None
+
+
+def keep_lines_low(vid):
+    """True when the port should open with DTR and RTS low (USB-serial bridge chips).
+    MPYWB_RESET_ON_OPEN=1 keeps pyserial's default (both high)."""
+    return vid in BRIDGE_VIDS and os.environ.get("MPYWB_RESET_ON_OPEN") != "1"
+
+
+@contextlib.contextmanager
+def no_reset_on_open(enabled):
+    """While active, serial ports created by serial_for_url (as mpremote does, before
+    opening them) start with DTR and RTS low, so opening them doesn't reset the board."""
+    if not enabled:
+        yield
+        return
+    import serial
+
+    original = serial.serial_for_url
+
+    def quiet(url, *args, **kwargs):
+        s = original(url, *args, **kwargs)
+        if not s.is_open:
+            s.dtr = False
+            s.rts = False
+        return s
+
+    serial.serial_for_url = quiet
+    try:
+        yield
+    finally:
+        serial.serial_for_url = original
+
+
 class Board:
     def __init__(self, port):
         deps.ensure()
@@ -126,7 +176,8 @@ class Board:
 
         self.port = port
         try:
-            self.t = SerialTransport(port, baudrate=115200, exclusive=True)
+            with no_reset_on_open(keep_lines_low(_port_vid(port))):
+                self.t = SerialTransport(port, baudrate=115200, exclusive=True)
         except Exception as e:  # serial.SerialException, OSError…
             raise BoardError(_port_error(port, e))
         self.t.serial = _Pushback(self.t.serial)
@@ -256,13 +307,14 @@ class Board:
                 return ""
             raise
 
-    def put(self, local_path, device_path):
+    def put(self, local_path, device_path, board_sha=False):
         """Uploads one file unless the board already has the same bytes. The board copy
-        is checked by hash afterwards. Returns "uploaded" or "unchanged"."""
+        is checked by hash afterwards. Returns "uploaded" or "unchanged".
+        board_sha: the board file's hash when the caller already knows it (None = missing)."""
         with open(local_path, "rb") as f:
             data = f.read()
         want = hashlib.sha256(data).hexdigest()
-        have = self.board_sha256(device_path)
+        have = self.board_sha256(device_path) if board_sha is False else board_sha
         if have == want:
             return "unchanged"
         parent = device_path.rsplit("/", 1)[0]
@@ -274,6 +326,25 @@ class Board:
         if after not in ("", want):
             raise BoardError("Upload of %s to %s did not verify (board hash %s, expected %s)." % (local_path, device_path, after, want))
         return "uploaded"
+
+    def walk(self, root="/"):
+        """({board path: size} of every file under root, set of folders), in one exec."""
+        return parse_walk(self.exec_quiet(walk_code(root)))
+
+    def hashes(self, paths, batch=40):
+        """{board path: sha256 | None (missing) | "" (no hashlib)}, a few execs for many files."""
+        out = {}
+        paths = list(paths)
+        for i in range(0, len(paths), batch):
+            out.update(parse_hashes(self.run(hashes_code(paths[i:i + batch]), timeout=60, stop_at_timeout=True)["output"]))
+        return out
+
+    def delete(self, path):
+        self._raw()
+        try:
+            self.t.fs_rmfile(path)
+        except OSError as e:
+            raise BoardError(_fs_error(path, e))
 
     def listdir(self, path):
         self._raw()

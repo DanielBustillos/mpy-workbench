@@ -1,5 +1,7 @@
 # MPY Workbench for Claude Code
 
+<!-- mcp-name: io.github.DanielBustillos/mpy-workbench -->
+
 Let Claude run, upload and debug MicroPython on your board. Plug in an ESP32, a Raspberry Pi Pico or another MicroPython board, and ask: *"make the LED blink every half second"*. Claude writes the code, runs it on the board, reads the output and the traceback, and fixes it.
 
 No VS Code needed. The only requirement is Python 3.8 or newer: everything else (mpremote) is installed on first use, in a folder of its own.
@@ -21,27 +23,50 @@ In Claude Code:
 | `run_code` | Runs a few lines, like the REPL |
 | `read_output` / `stop` | Watches or stops a program that keeps running |
 | `upload` | Uploads a file or folder; only what changed, checked by SHA-256 |
+| `sync` / `diff` | Makes the board match the project folder, or shows what differs (with a line diff for one file) |
 | `list_files` / `read_file` | Looks at the board's files |
 | `board_info` / `list_ports` | Chip, MicroPython version, memory, ports |
 | `soft_reset` | Clears memory and imported modules |
 
 Project files keep their path on the board: `lib/util.py` here is `/lib/util.py` there.
 
+## The board follows the project
+
+- **Auto-upload:** in a MicroPython project (one with a `.mpy-workbench/` folder or a `.mpyignore` file), every file Claude writes or edits goes to the board right away, and Claude is told. Other projects are never touched. Set `MPYWB_AUTO_UPLOAD=1` to do it in any project, or `0` to turn it off.
+- **Ignore rules:** `.mpyignore` (or `.mpy-workbench/.mpyignore`, the one the VS Code extension uses) lists what stays off the board, one pattern per line: `*.md`, `docs/`, `/secret.py`, `**/test_*`. `.git`, `node_modules`, `__pycache__` and similar are always skipped.
+- **Sync:** `sync` uploads every file that differs; files that are only on the board are kept unless you ask to delete them (`dry_run` shows the plan first).
+
 ## From the terminal
 
 The same tool works without Claude:
 
 ```bash
-pip install ./plugin        # or run python3 plugin/bin/mpywb without installing
+pip install mpy-workbench   # or run python3 plugin/bin/mpywb without installing
 mpywb run main.py
+mpywb diff               # what differs between the project and the board
+mpywb sync --dry-run     # what sync would upload
 mpywb --help
 ```
 
+## Other MCP clients (Cursor, VS Code Copilot, Windsurf…)
+
+The board tools are a standard MCP server on stdio:
+
+```json
+{ "mcpServers": { "micropython-board": { "command": "uvx", "args": ["mpy-workbench", "mcp"] } } }
+```
+
+(or `"command": "mpywb", "args": ["mcp"]` after `pip install mpy-workbench`).
+
 ## With VS Code
 
-If the [MPY Workbench extension](https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench) is open, it keeps the port. Run **MPY Workbench: Release Serial Port** there before asking Claude to use the board.
+The [MPY Workbench extension](https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench) keeps the port open while VS Code works with the board. From version 0.4.5 it shares it: Claude's calls go through VS Code, and what Claude runs shows in the **MPY Board** terminal. With an older version, run **MPY Workbench: Release Serial Port** there first.
+
+## Windows
+
+The plugin starts `python3`. If your Python is called `python` or `py`, set `MPYWB_PYTHON` (for example in the `env` section of Claude Code's `settings.json`: `"MPYWB_PYTHON": "python"`).
 
 ## Limits
 
-- Boards whose USB chip resets the board when the port opens (many ESP32 dev boards with CP210x or CH340) restart `main.py` on every call. Native-USB boards (ESP32-S3, Pico) don't.
-- Tested on an ESP32-S3 on macOS.
+- Boards with a USB-serial chip (CP210x, CH340, FTDI: many ESP32 dev boards) open with DTR and RTS low, so opening the port doesn't reset them. If a board needs the old behaviour, set `MPYWB_RESET_ON_OPEN=1`.
+- Tested with a board on macOS (ESP32-S3). Windows and Linux are covered by the automatic tests, without a board.

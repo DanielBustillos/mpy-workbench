@@ -1,5 +1,10 @@
 # Cambios
 
+## [0.4.5] - 2026-12-04
+### Añadido
+- **El enlace con la placa se comparte con el plugin de Claude Code**: mientras VS Code tiene el puerto, el enlace también escucha en 127.0.0.1 (con una clave al azar en `~/.mpy-workbench/links/`, que solo tu usuario puede leer). El plugin manda por ahí sus operaciones en lugar de fallar con "port in use", y lo que corre se ve en la terminal MPY Board. Ya no hace falta "Release Serial Port" para usar Claude.
+- README: sección sobre el plugin de Claude Code. Badges de vsmarketplacebadges.dev.
+
 ## [0.4.4] - 2026-12-04
 ### Cambiado
 - README: sin la tabla de comparación; "Get started" son 5 pasos cortos que terminan en prender el auto-sync, para que cada guardado actualice la placa solo.

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.DanielBustillos/mpy-workbench",
+  "title": "MPY Workbench",
+  "description": "Run, upload and debug MicroPython on a USB board (ESP32, Pico) from any MCP client.",
+  "version": "0.2.0",
+  "repository": {
+    "url": "https://github.com/DanielBustillos/mpy-workbench",
+    "source": "github",
+    "subfolder": "plugin"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "mpy-workbench",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

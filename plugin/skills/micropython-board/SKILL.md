@@ -18,14 +18,23 @@ project as usual; the board mirrors the project: `lib/util.py` here is `/lib/uti
 4. Programs that loop forever (blink, sensors, web servers) keep running after the timeout. Use
    `read_output` to see what they print and `stop` before doing something else.
 
+## Keeping the board in step
+
+- In a MicroPython project (`.mpy-workbench/` or `.mpyignore` present) every file you write or
+  edit is uploaded right away by a hook; its note tells you if an upload failed.
+- `diff` shows what differs between the project and the board (with a path: a line diff).
+- `sync` uploads everything that differs. Use `dry_run` first; only use `delete` after the user
+  agrees, since it removes files that are only on the board.
+
 ## Good to know
 
 - `board_info` first when you don't know the board: chip, MicroPython version, free memory.
 - `run_code` is for quick checks, like the REPL: `import machine; print(machine.freq())`,
   scanning I2C (`machine.I2C(0).scan()`), reading a pin.
 - If a changed module doesn't take effect, `soft_reset` clears what was imported.
-- If the port is busy, another program has it open. When it's VS Code with the MPY Workbench
-  extension, ask the user to run "MPY Workbench: Release Serial Port" there.
+- If the port is busy, another program has it open. VS Code with MPY Workbench 0.4.5 or newer shares
+  the board (the tools work through it); with an older version, ask the user to update it or to run
+  "MPY Workbench: Release Serial Port" there.
 - Several boards plugged in: pass `port` (see `list_ports`).
 - Don't delete or overwrite files on the board the user didn't ask about, and don't replace
   `main.py` or `boot.py` unless that is the task: they run at every power-up.

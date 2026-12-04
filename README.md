@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench"><img src="https://img.shields.io/visual-studio-marketplace/v/DanielBucam.mpy-workbench?label=Marketplace&color=007ACC" alt="Marketplace version"></a>
-  <a href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench"><img src="https://img.shields.io/visual-studio-marketplace/i/DanielBucam.mpy-workbench?label=Installs" alt="Installs"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench"><img src="https://vsmarketplacebadges.dev/version-short/DanielBucam.mpy-workbench.png?label=Marketplace&color=007ACC" alt="Marketplace version"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench"><img src="https://vsmarketplacebadges.dev/installs-short/DanielBucam.mpy-workbench.png?label=Installs" alt="Installs"></a>
   <img src="https://img.shields.io/badge/engine-mpremote-orange" alt="mpremote">
   <a href="https://github.com/DanielBustillos/mpy-workbench/blob/main/LICENSE"><img src="https://img.shields.io/github/license/DanielBustillos/mpy-workbench" alt="License"></a>
 </p>
@@ -39,6 +39,17 @@ Your project and the board stay as one folder. You work locally, and the board f
 5. **Turn on auto-sync:** click the board in the status bar, then **Turn auto-sync on**. From then on, every save updates the board by itself, and a running program restarts with your change.
 
 For a guided tour, run **MPY Workbench: Get Started**.
+
+## Also for Claude Code
+
+The same board tools come as a **Claude Code plugin**: Claude writes the code, runs it on the board, reads the output and the traceback, and fixes it. No VS Code needed, only Python.
+
+```
+/plugin marketplace add DanielBustillos/mpy-workbench
+/plugin install mpy-workbench@mpy-workbench
+```
+
+See the [plugin's README](https://github.com/DanielBustillos/mpy-workbench/tree/main/plugin) for what it can do.
 
 ## Learn more
 

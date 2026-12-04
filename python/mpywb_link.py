@@ -21,13 +21,25 @@ Sent straight to the board, without waiting for the request in progress:
   {"op": "input", "data": b64}      keystrokes for the REPL or a running program
 Events: {"ev": "ready"}, {"ev": "out", "data"}, {"ev": "mode", "mode"},
         {"ev": "closed", "reason"} (the port went away; the process exits).
+
+Shared with other tools on this computer (the Claude Code plugin, mpywb): while the link
+holds the port it also listens on 127.0.0.1 and writes how to reach it, with a random
+token, to ~/.mpy-workbench/links/<port>.json (readable only by this user). A client
+connects, sends one JSON line {"token", "op", ...} and reads JSON lines back:
+  args / run   as above; run streams {"ev": "out"} to the client too (and to VS Code)
+  stop         Ctrl-C if a program runs, and waits until it ended -> {"rc", "mode"}
+  watch        {"seconds"}: copies the board's output to the client for that long
+  status       -> {"rc": 0, "mode"}
 """
 import base64
+import hashlib
 import re
 import io
 import json
 import os
 import queue
+import secrets
+import socket
 import sys
 import threading
 import time
@@ -56,10 +68,55 @@ def send(obj):
         PROTO.flush()
 
 
+# Shared-link clients that want the board's output (watch, or the run they started)
+LISTENERS = set()
+
+
 def send_out(data):
     data = data.replace(b"\x04", b"")
     if data:
-        send({"ev": "out", "data": base64.b64encode(data).decode("ascii")})
+        ev = {"ev": "out", "data": base64.b64encode(data).decode("ascii")}
+        send(ev)
+        for client in list(LISTENERS):
+            client.send(ev)
+
+
+class Client:
+    """One connection from another tool. Writes never raise: a client that went away
+    (e.g. it stopped waiting for a program that keeps running) is just dropped."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.lock = threading.Lock()
+        self.alive = True
+
+    def send(self, obj):
+        if not self.alive:
+            return
+        try:
+            with self.lock:
+                self.conn.sendall((json.dumps(obj) + "\n").encode("utf-8"))
+        except OSError:
+            self.alive = False
+            LISTENERS.discard(self)
+
+    def close(self):
+        self.alive = False
+        LISTENERS.discard(self)
+        try:
+            self.conn.close()
+        except OSError:
+            pass
+
+
+def links_dir():
+    return os.path.join(os.path.expanduser("~"), ".mpy-workbench", "links")
+
+
+def link_file(port):
+    """Where the link for `port` is announced (same rule in the plugin's linkclient.py)."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", port).strip("_") or "port"
+    return os.path.join(links_dir(), name + "-" + hashlib.sha256(port.encode("utf-8")).hexdigest()[:8] + ".json")
 
 
 class BufferedSerial:
@@ -175,6 +232,14 @@ class Link:
     def t(self):
         return self.state.transport
 
+    def reply(self, req, obj):
+        """The answer to a request goes back where the request came from."""
+        client = req.get("_client")
+        if client is not None:
+            client.send(obj)
+        else:
+            send(obj)
+
     def set_mode(self, mode):
         if mode != self.mode:
             self.mode = mode
@@ -242,7 +307,7 @@ class Link:
         stdout = out.buffer.getvalue().decode("utf-8", "replace")
         if was_repl and req["args"][:1] != ["reset"]:
             self.enter_repl(show="none")
-        send({"id": req["id"], "rc": rc, "stdout": stdout, "stderr": err.getvalue()})
+        self.reply(req, {"id": req["id"], "rc": rc, "stdout": stdout, "stderr": err.getvalue()})
         if req["args"][:1] == ["reset"]:
             # A hard reset drops the connection (USB boards disappear for a moment):
             # release the port; the extension opens a new link for the next request
@@ -284,6 +349,9 @@ class Link:
         self.t.enter_raw_repl(soft_reset=bool(req.get("soft_reset", True)))
         self.t.exec_raw_no_follow(req["code"])
         self.set_mode("run")
+        client = req.get("_client")
+        if client is not None:
+            LISTENERS.add(client)
         last = [b"\n"]
 
         def consume(b):
@@ -299,11 +367,13 @@ class Link:
         if err:
             send_out(err)
             last[0] = err[-1:]
+        if client is not None:
+            LISTENERS.discard(client)
         if req.get("repl"):
             self.enter_repl(show="prompt", prompt_on_new_line=last[0] != b"\n")
         else:
             self.set_mode("idle")
-        send({"id": req["id"], "rc": 1 if err else 0, "err": err.decode("utf-8", "replace")})
+        self.reply(req, {"id": req["id"], "rc": 1 if err else 0, "err": err.decode("utf-8", "replace")})
 
     def handle(self, req):
         op = req.get("op")
@@ -314,16 +384,16 @@ class Link:
         elif op == "repl":
             if self.mode != "repl":
                 self.enter_repl(show="banner" if req.get("banner") else "prompt")
-            send({"id": req["id"], "rc": 0})
+            self.reply(req, {"id": req["id"], "rc": 0})
         elif op == "raw":
             self.leave_repl()
             if not self.t.in_raw_repl:
                 self.t.enter_raw_repl(soft_reset=False)
-            send({"id": req["id"], "rc": 0})
+            self.reply(req, {"id": req["id"], "rc": 0})
         elif op == "close":
             raise SystemExit(0)
         else:
-            send({"id": req.get("id"), "rc": 1, "stderr": "unknown op %r" % op})
+            self.reply(req, {"id": req.get("id"), "rc": 1, "stderr": "unknown op %r" % op})
 
     def direct(self, req):
         """Interrupt and keystrokes: written at once, even while a request runs."""
@@ -357,8 +427,102 @@ class Link:
                 self.requests.put(req)
         self.requests.put({"op": "close"})  # the extension went away
 
+    # -- shared with other tools on this computer ---------------------------------
+
+    def share(self):
+        """Listens on 127.0.0.1 and announces it in link_file(port). Never fatal."""
+        try:
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(4)
+            self.token = secrets.token_hex(16)
+            os.makedirs(links_dir(), mode=0o700, exist_ok=True)
+            path = link_file(self.port)
+            fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump({"port": self.port, "pid": os.getpid(), "tcp_port": srv.getsockname()[1], "token": self.token}, f)
+            os.replace(path + ".tmp", path)
+            self.share_path = path
+        except Exception as e:
+            sys.stderr.write("mpywb link: not shared: %s\n" % e)
+            return
+        threading.Thread(target=self.accept, args=(srv,), daemon=True).start()
+
+    def unshare(self):
+        path = getattr(self, "share_path", None)
+        if path:
+            try:
+                with open(path) as f:
+                    if json.load(f).get("pid") == os.getpid():
+                        os.remove(path)
+            except Exception:
+                pass
+
+    def accept(self, srv):
+        n = 0
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            n += 1
+            threading.Thread(target=self.serve_client, args=(conn, "s%d" % n), daemon=True).start()
+
+    def serve_client(self, conn, cid):
+        client = Client(conn)
+        try:
+            conn.settimeout(10)
+            line = conn.makefile("rb").readline()
+            conn.settimeout(None)
+            req = json.loads(line.decode("utf-8"))
+            if not secrets.compare_digest(str(req.pop("token", "")), self.token):
+                client.send({"rc": 1, "stderr": "bad token"})
+                client.close()
+                return
+            op = req.get("op")
+            req["id"] = cid
+            if op == "status":
+                client.send({"rc": 0, "mode": self.mode})
+            elif op == "stop":
+                if self.mode == "run":
+                    self.t.serial.ser.write(b"\x03")
+                    end = time.monotonic() + 5
+                    while self.mode == "run" and time.monotonic() < end:
+                        time.sleep(0.02)
+                client.send({"rc": 0 if self.mode != "run" else 1, "mode": self.mode})
+            elif op == "watch":
+                LISTENERS.add(client)
+                time.sleep(min(float(req.get("seconds") or 3), 60))
+                LISTENERS.discard(client)
+                client.send({"rc": 0, "mode": self.mode})
+            elif op in ("args", "run"):
+                if self.mode == "run":
+                    client.send({"id": cid, "rc": 1, "stdout": "", "err": BUSY, "stderr": "mpremote: %s\n" % BUSY})
+                else:
+                    done = threading.Event()
+                    req["_client"] = client
+                    original = client.send
+
+                    def send_and_mark(obj, original=original):
+                        original(obj)
+                        if obj.get("id") == cid:
+                            done.set()
+
+                    client.send = send_and_mark
+                    self.requests.put(req)
+                    while not done.wait(0.2):
+                        if not client.alive:
+                            return  # the client left; the request still finishes
+            else:
+                client.send({"rc": 1, "stderr": "unknown op %r" % op})
+        except Exception as e:
+            client.send({"rc": 1, "stderr": "mpywb link: %s" % e})
+        finally:
+            client.close()
+
     def serve(self):
         threading.Thread(target=self.read_stdin, daemon=True).start()
+        self.share()
         send({"ev": "ready"})
         while True:
             if self.mode == "repl":
@@ -378,7 +542,7 @@ class Link:
                     send({"ev": "closed", "reason": "device disconnected"})
                     raise SystemExit(3)
                 msg = "%s: %s" % (type(e).__name__, e.args[0] if e.args else e)
-                send({"id": req.get("id"), "rc": 1, "stdout": "", "stderr": "mpremote: %s\n" % msg, "err": msg})
+                self.reply(req, {"id": req.get("id"), "rc": 1, "stdout": "", "stderr": "mpremote: %s\n" % msg, "err": msg})
                 self.t.in_raw_repl = False
                 self.set_mode("idle")
 
@@ -397,6 +561,7 @@ def main():
     try:
         link.serve()
     finally:
+        link.unshare()
         try:
             if link.t.in_raw_repl:
                 link.t.exit_raw_repl()

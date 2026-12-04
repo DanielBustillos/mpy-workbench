@@ -29,6 +29,13 @@ jobs:
           python-version: '3.12'
       - name: Claude Code plugin tests (no board needed)
         run: python -m unittest discover -s plugin/tests -v
+      - name: Claude Code plugin installs mpremote and lists ports (no board needed)
+        shell: bash
+        env:
+          CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/mpywb-data
+        run: |
+          python plugin/bin/mpywb ports
+          python plugin/bin/mpywb --version
 
   package:
     name: Package
