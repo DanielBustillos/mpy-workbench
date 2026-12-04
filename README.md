@@ -87,7 +87,7 @@ From the **Sync Utilities** view:
 - **Upload all files (Local → Board)**: uploads every file not listed in `.mpyignore` that differs from the board copy.
 - **Download all files (Board → Local)**: copies the board files that differ to your project, overwriting local copies.
 
-Both compare files by hash first and only transfer what changed, so a second sync takes a second or two.
+Both compare files by hash first and only transfer what changed, so a second sync takes a second or two. Text files of 4 KB or more are sent compressed when the board's firmware has the `deflate` module (MicroPython 1.21+), about 2 to 2.5 times faster.
 - **Clear Device Files**: deletes every file on the device.
 
 ### REPL and board control

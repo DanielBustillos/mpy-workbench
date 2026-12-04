@@ -39,6 +39,7 @@ import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
 import { SyncIndicator, shortError } from "./syncIndicator";
 import { needsDownload, needsUpload } from "./batchTransfer";
+import { MIN_COMPRESS_BYTES } from "./compressedUpload";
 import { createHash } from "node:crypto";
 
 export function activate(context: vscode.ExtensionContext) {
@@ -1075,7 +1076,9 @@ export function activate(context: vscode.ExtensionContext) {
         // exists; the first time, upload it on its own (that creates missing folders).
         if (saved) {
           const dest = await autoSyncTarget(doc);
-          if (dest && knowsBoardFile(dest)) uploadFirst = true;
+          // Large files are uploaded compressed by autoUploadSaved, faster than fs cp
+          const small = Buffer.byteLength(doc.getText()) < MIN_COMPRESS_BYTES;
+          if (dest && small && knowsBoardFile(dest)) uploadFirst = true;
           else if (dest) await autoUploadSaved(doc, true);
         }
       }

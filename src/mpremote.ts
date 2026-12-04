@@ -4,6 +4,7 @@ import * as path from "node:path";
 import * as fs from "node:fs";
 import { getPythonPath, reportMissingMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
+import { MIN_COMPRESS_BYTES, checkCompressedUpload, isMissingDeflate, planCompressedUpload } from "./compressedUpload";
 import { CopyPair, MAX_PATHS_PER_HASH_QUERY, buildCopyBatches, buildHashListCode, buildMakeFoldersCode, chunk, countUpToDate, foldersToCreate, parseHashList } from "./batchTransfer";
 import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, buildRenameCode, buildStatCode, parseBoardFileProbe, parseRenameResult, parseStatResult } from "./boardRun";
 
@@ -933,6 +934,46 @@ export async function cpFromDevice(devicePath: string, localPath: string): Promi
   }
 }
 
+/** Ports whose firmware has no `deflate` module: uploads there are never compressed. */
+const noDeflatePorts = new Set<string>();
+
+/**
+ * Uploads `localPath` compressed (zlib, unpacked on the board with `deflate`) when
+ * that helps: large files that compress well. Returns false when it did not apply or
+ * failed, so the caller copies the file with `fs cp` as before.
+ */
+async function tryCompressedUpload(connect: string, localPath: string, devicePath: string): Promise<boolean> {
+  if (noDeflatePorts.has(connect) || devicePath === "/") return false;
+  let plan;
+  try {
+    const st = await fs.promises.stat(localPath);
+    if (!st.isFile() || st.size < 1024) return false;
+    plan = planCompressedUpload(await fs.promises.readFile(localPath), devicePath);
+  } catch {
+    return false;
+  }
+  if (!plan) return false;
+  const started = Date.now();
+  try {
+    let stdout = "";
+    for (const args of plan.processes) {
+      ({ stdout } = await runMpremote(["connect", connect, ...args], { retryOnFailure: true }));
+    }
+    checkCompressedUpload(stdout, plan);
+    log.info(`Uploaded ${devicePath} compressed: ${plan.originalBytes} → ${plan.compressedBytes} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    return true;
+  } catch (error: any) {
+    const msg = String(error?.message ?? error);
+    if (isMissingDeflate(msg)) {
+      noDeflatePorts.add(connect);
+      log.info(`The board on ${connect} has no deflate module: uploads will not be compressed`);
+    } else {
+      log.warn(`Compressed upload of ${devicePath} failed, copying it with fs cp:`, msg);
+    }
+    return false;
+  }
+}
+
 export async function cpToDevice(localPath: string, devicePath: string): Promise<void> {
   const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
   if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
@@ -941,6 +982,11 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
   const connection = connectionManager.getConnection(connect);
 
   const deviceArg = devicePath && devicePath !== "/" ? devicePath : "/";
+  // Large text files: send them compressed (much faster over the serial link)
+  if (await tryCompressedUpload(connect, localPath, deviceArg)) {
+    clearFileTreeCache();
+    return;
+  }
   // For cp TO device FROM local, device path needs : prefix.
   // -f: the file was just saved, so skip mpremote's own "up to date" check (a
   // hash of the board copy in an extra round trip) and copy it.
@@ -1718,13 +1764,35 @@ async function copyMany(
     ? { src: f.local, dst: `:${f.device}` }
     // Same form as cpFromDevice: board paths without the leading slash
     : { src: `:${f.device.replace(/^\//, "")}`, dst: f.local };
-  const byPair = new Map<CopyPair, { local: string; device: string }>();
-  const pairs = files.map(f => { const p = toPair(f); byPair.set(p, f); return p; });
   const result: BatchCopyResult = { copied: 0, upToDate: 0, failed: [] };
   let done = 0;
+  // Uploads: large files go one by one through cpToDevice, which sends them compressed
+  if (direction === "up") {
+    const small: typeof files = [];
+    const large: typeof files = [];
+    for (const f of files) {
+      let size = 0;
+      try { size = (await fs.promises.stat(f.local)).size; } catch { /* reported by the copy */ }
+      (size < MIN_COMPRESS_BYTES ? small : large).push(f);
+    }
+    for (const f of large) {
+      onProgress?.(done, files.length, f.device);
+      try {
+        await cpToDevice(f.local, f.device);
+        result.copied++;
+      } catch (e: any) {
+        result.failed.push({ file: f.device, error: String(e?.message ?? e) });
+      }
+      done++;
+    }
+    files = small.length === files.length ? files : small;
+  }
+  const total = done + files.length;
+  const byPair = new Map<CopyPair, { local: string; device: string }>();
+  const pairs = files.map(f => { const p = toPair(f); byPair.set(p, f); return p; });
   for (const batch of buildCopyBatches(pairs, undefined, undefined, force)) {
     const first = byPair.get(batch.pairs[0])!;
-    onProgress?.(done, files.length, direction === "up" ? first.device : first.local);
+    onProgress?.(done, total, direction === "up" ? first.device : first.local);
     try {
       const { stdout } = await runMpremote(["connect", connect, ...batch.args], { retryOnFailure: true });
       result.copied += batch.pairs.length;
@@ -1745,7 +1813,7 @@ async function copyMany(
     }
     done += batch.pairs.length;
   }
-  onProgress?.(done, files.length, "");
+  onProgress?.(done, total, "");
   if (direction === "up") clearFileTreeCache();
   return result;
 }
