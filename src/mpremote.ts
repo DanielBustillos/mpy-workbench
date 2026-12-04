@@ -4,6 +4,7 @@ import * as path from "node:path";
 import * as fs from "node:fs";
 import { getPythonPath, reportMissingMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
+import { MIN_DELTA_BYTES, checkDeltaResult, planDeltaUpload } from "./deltaUpload";
 import { MIN_COMPRESS_BYTES, checkCompressedUpload, isMissingDeflate, planCompressedUpload } from "./compressedUpload";
 import { CopyPair, MAX_PATHS_PER_HASH_QUERY, buildCopyBatches, buildHashListCode, buildMakeFoldersCode, chunk, countUpToDate, foldersToCreate, parseHashList } from "./batchTransfer";
 import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, buildRenameCode, buildStatCode, parseBoardFileProbe, parseRenameResult, parseStatResult } from "./boardRun";
@@ -934,6 +935,59 @@ export async function cpFromDevice(devicePath: string, localPath: string): Promi
   }
 }
 
+/**
+ * Exact bytes this session last put on the board, for large files only (board path →
+ * content): the base for sending only what changed on the next save.
+ */
+const boardContent = new Map<string, Buffer>();
+
+async function rememberBoardContent(devicePath: string, localPath: string): Promise<void> {
+  try {
+    const data = await fs.promises.readFile(localPath);
+    if (data.length >= MIN_DELTA_BYTES) boardContent.set(devicePath, data);
+    else boardContent.delete(devicePath);
+  } catch {
+    boardContent.delete(devicePath);
+  }
+}
+
+/** Forget one board path (and anything under it), or everything when called without a path. */
+export function forgetBoardContent(devicePath?: string): void {
+  if (devicePath === undefined) { boardContent.clear(); return; }
+  for (const k of [...boardContent.keys()]) if (k === devicePath || k.startsWith(devicePath.replace(/\/$/, "") + "/")) boardContent.delete(k);
+}
+
+/**
+ * Sends only the part of `localPath` that changed since this session last uploaded it.
+ * Returns false (and the caller sends the whole file) when there is no remembered
+ * version, the change is too large, the board copy is not the remembered version, or
+ * anything fails; the board file is only replaced once the new copy is complete.
+ */
+async function tryDeltaUpload(connect: string, localPath: string, devicePath: string): Promise<boolean> {
+  const base = boardContent.get(devicePath);
+  if (!base) return false;
+  let data: Buffer;
+  try { data = await fs.promises.readFile(localPath); } catch { return false; }
+  const plan = planDeltaUpload(base, data, devicePath);
+  if (!plan) return false;
+  const started = Date.now();
+  try {
+    const { stdout } = await runMpremote(["connect", connect, "exec", plan.code], { retryOnFailure: true });
+    if (checkDeltaResult(stdout, plan) === "base") {
+      boardContent.delete(devicePath);
+      log.info(`${devicePath} on the board is not the version uploaded last: sending the whole file`);
+      return false;
+    }
+    boardContent.set(devicePath, data);
+    log.info(`Updated ${devicePath} on the board: sent ${plan.hunk.insert.length} of ${data.length} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    return true;
+  } catch (error: any) {
+    boardContent.delete(devicePath);
+    log.warn(`Sending only the change of ${devicePath} failed, sending the whole file:`, String(error?.message ?? error));
+    return false;
+  }
+}
+
 /** Ports whose firmware has no `deflate` module: uploads there are never compressed. */
 const noDeflatePorts = new Set<string>();
 
@@ -945,10 +999,12 @@ const noDeflatePorts = new Set<string>();
 async function tryCompressedUpload(connect: string, localPath: string, devicePath: string): Promise<boolean> {
   if (noDeflatePorts.has(connect) || devicePath === "/") return false;
   let plan;
+  let data: Buffer;
   try {
     const st = await fs.promises.stat(localPath);
     if (!st.isFile() || st.size < 1024) return false;
-    plan = planCompressedUpload(await fs.promises.readFile(localPath), devicePath);
+    data = await fs.promises.readFile(localPath);
+    plan = planCompressedUpload(data, devicePath);
   } catch {
     return false;
   }
@@ -960,6 +1016,7 @@ async function tryCompressedUpload(connect: string, localPath: string, devicePat
       ({ stdout } = await runMpremote(["connect", connect, ...args], { retryOnFailure: true }));
     }
     checkCompressedUpload(stdout, plan);
+    if (data.length >= MIN_DELTA_BYTES) boardContent.set(devicePath, data);
     log.info(`Uploaded ${devicePath} compressed: ${plan.originalBytes} → ${plan.compressedBytes} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s`);
     return true;
   } catch (error: any) {
@@ -982,8 +1039,9 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
   const connection = connectionManager.getConnection(connect);
 
   const deviceArg = devicePath && devicePath !== "/" ? devicePath : "/";
-  // Large text files: send them compressed (much faster over the serial link)
-  if (await tryCompressedUpload(connect, localPath, deviceArg)) {
+  // Large files: send only what changed since the last upload, else send them
+  // compressed (both much faster over the serial link), else fs cp below
+  if (await tryDeltaUpload(connect, localPath, deviceArg) || await tryCompressedUpload(connect, localPath, deviceArg)) {
     clearFileTreeCache();
     return;
   }
@@ -998,6 +1056,7 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
     // (creating it before every upload cost one more mpremote process each time).
     log.debug(`cpToDevice: ${localPath} -> ${devicePathWithPrefix}`);
     await runMpremote(commandArgs, { retryOnFailure: true });
+    await rememberBoardContent(deviceArg, localPath);
 
     // Invalidate cache since filesystem changed
     clearFileTreeCache();
@@ -1018,6 +1077,7 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
         // `mpremote fs mkdir` has no -p
         await runMpremote(["connect", connect, "exec", buildMakeDirsCode(parentDir)], { retryOnFailure: true });
         await runMpremote(commandArgs, { retryOnFailure: false });
+        await rememberBoardContent(deviceArg, localPath);
         log.debug(`cpToDevice: ✓ Copy succeeded after creating ${parentDir}`);
         clearFileTreeCache();
         return; // Success!
@@ -1254,6 +1314,7 @@ export async function deleteAny(p: string): Promise<void> {
     }
 
     args.push(pathArg);
+    forgetBoardContent(p);
     await runMpremote(args, { retryOnFailure: true });
 
     // Invalidate cache since filesystem changed
@@ -1361,6 +1422,7 @@ export async function getFileInfo(p: string): Promise<{mode: number, size: numbe
 }
 
 export async function deleteAllInPath(rootPath: string): Promise<{deleted: string[], errors: string[], deleted_count?: number, error_count?: number}> {
+  forgetBoardContent();
   const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
   if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
 
@@ -1700,6 +1762,7 @@ export async function mvOnDevice(src: string, dst: string): Promise<void> {
     // Not `mpremote fs mv`: mpremote has no mv, and it exits 0 without renaming anything.
     const { stdout } = await runMpremote(["connect", connect, "exec", buildRenameCode(src, dst)]);
     parseRenameResult(stdout, src, dst);
+    forgetBoardContent(src);
   } catch (error: any) {
     throw new Error(`Move/rename failed: ${error?.message || error}`);
   } finally {
