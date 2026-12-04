@@ -1,0 +1,71 @@
+name: Publish plugin
+
+# Publishes the Claude Code plugin's Python package (plugin/) to PyPI and its
+# server.json to the official MCP registry. No tokens: PyPI trusts this workflow
+# (trusted publisher: owner DanielBustillos, repo mpy-workbench, workflow
+# publish-plugin.yml, environment pypi) and the registry trusts GitHub's OIDC
+# token for io.github.DanielBustillos/*.
+#
+# Run it by pushing a tag plugin-v<version> (e.g. plugin-v0.2.0) or from the
+# Actions tab. The version in pyproject.toml, server.json and plugin.json must match.
+
+on:
+  push:
+    tags: ["plugin-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-plugin
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write   # PyPI trusted publishing and the MCP registry login
+    defaults:
+      run:
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Versions match
+        run: |
+          v=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          s=$(python -c "import json;d=json.load(open('server.json'));print(d['version'], d['packages'][0]['version'])")
+          p=$(python -c "import json;print(json.load(open('.claude-plugin/plugin.json'))['version'])")
+          echo "pyproject $v, server.json $s, plugin.json $p"
+          [ "$s" = "$v $v" ] && [ "$p" = "$v" ] || { echo "::error::versions differ"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "plugin-v$v" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match version $v"; exit 1
+          fi
+
+      - name: Tests
+        run: python -m unittest discover -s tests
+
+      - name: Build
+        run: |
+          python -m pip install -q build twine
+          python -m build
+          python -m twine check dist/*
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: plugin/dist/
+
+      - name: Publish to the MCP registry
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher login github-oidc
+          for i in 1 2 3 4 5 6; do ./mcp-publisher publish && exit 0; echo "PyPI may not show the release yet; retrying in 20 s"; sleep 20; done
+          exit 1

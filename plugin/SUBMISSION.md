@@ -16,19 +16,17 @@ claude.ai/directory/manage → **Submit new** → **Plugin bundle**
 - Category: Developer tools / Hardware
 - Icon: `plugin/.claude-plugin/icon.png` (1024 px)
 
-## PyPI
+## PyPI and the MCP registry (automatic)
+
+`.github/workflows/publish-plugin.yml` publishes both, with no tokens.
+
+One-time setup on pypi.org → Account → Publishing → Add a new pending publisher (GitHub):
+project `mpy-workbench`, owner `DanielBustillos`, repository `mpy-workbench`,
+workflow `publish-plugin.yml`, environment `pypi`.
+
+Each release: bump the version in `pyproject.toml`, `mpywb/__init__.py`, `server.json`
+(both fields) and `.claude-plugin/plugin.json`, merge, then:
 
 ```bash
-cd plugin && rm -rf dist && uv build && uvx twine check dist/*
-uvx twine upload dist/*        # asks for the PyPI token (__token__)
+git tag plugin-v0.2.0 && git push origin plugin-v0.2.0
 ```
-
-## MCP registry (after PyPI)
-
-```bash
-cd plugin
-mcp-publisher login github     # opens the browser, sign in as DanielBustillos
-mcp-publisher publish
-```
-
-`server.json` and `pyproject.toml` versions must match the version on PyPI.
