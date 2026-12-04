@@ -37,7 +37,7 @@ import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, d
 import { log } from "./logger";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
-import { SyncIndicator, shortError } from "./syncIndicator";
+import { SyncIndicator, shortError, uploadFailureMessage } from "./syncIndicator";
 import { needsDownload, needsUpload } from "./batchTransfer";
 import { MIN_COMPRESS_BYTES } from "./compressedUpload";
 import { createHash } from "node:crypto";
@@ -341,7 +341,10 @@ export function activate(context: vscode.ExtensionContext) {
       } catch {
         return; // deleted locally since: nothing left to upload
       }
+      const sha = createHash("sha256").update(await fs.readFile(item.localPath)).digest("hex");
       await withAutoSuspend(() => mp.cpToDevice(item.localPath, item.devicePath));
+      // Run file can then skip its board check for this file
+      rememberBoardSha(item.devicePath, sha);
       tree.addNode(item.devicePath, false);
     });
     // Pending files are saves that auto-sync could not upload: show the outcome too
@@ -1090,6 +1093,16 @@ export function activate(context: vscode.ExtensionContext) {
           pending.remove(devicePath);
           tree.addNode(devicePath, false);
           tree.refreshTree();
+        },
+        onSentWithRun: (devicePath) => {
+          // The copy runs in the terminal, in front of the user: if it fails, mpremote
+          // stops there and prints why, and the next Run file checks the board again
+          const ws = vscode.workspace.workspaceFolders?.[0];
+          const local = vscode.window.activeTextEditor?.document.uri.fsPath;
+          const rel = (ws && local && syncRelative(getSyncRoot(ws), local)) || devicePath;
+          syncIndicator.begin();
+          syncIndicator.end(`${rel} (with Run file)`);
+          pending.remove(devicePath);
         }
       });
     }),
@@ -1290,10 +1303,17 @@ export function activate(context: vscode.ExtensionContext) {
       }
       const doc = await vscode.workspace.openTextDocument(abs);
       await vscode.window.showTextDocument(doc, { preview: false });
-      // Upload to the board on first save (unless ignored)
+      // Upload to the board on first save (unless ignored), even with auto-sync off:
+      // the file was created in Board Files. With auto-sync on, the save handler
+      // uploads it, so this one does not upload it a second time.
+      const stopWatching = () => { saveDisposable.dispose(); closeDisposable.dispose(); };
+      const closeDisposable = vscode.workspace.onDidCloseTextDocument((closed) => {
+        if (closed.uri.fsPath === abs) stopWatching();
+      });
       const saveDisposable = vscode.workspace.onDidSaveTextDocument(async (savedDoc) => {
         if (savedDoc.uri.fsPath !== abs) return;
-        saveDisposable.dispose();
+        stopWatching();
+        if (await autoSyncTarget(savedDoc)) return;
         const devicePath = toDevicePath(rel, rootPath);
         try {
           const matcher = await createIgnoreMatcher(ws.uri.fsPath);
@@ -1308,7 +1328,7 @@ export function activate(context: vscode.ExtensionContext) {
           vscode.window.showWarningMessage(`File saved locally but upload to board failed: ${err?.message ?? String(err)}`);
         }
       });
-      context.subscriptions.push(saveDisposable);
+      context.subscriptions.push(saveDisposable, closeDisposable);
     }),
     vscode.commands.registerCommand("mpyWorkbench.openFileFromLocal", async (node?: Esp32Node) => {
       node = selectedBoardNode(node);
@@ -1512,35 +1532,121 @@ export function activate(context: vscode.ExtensionContext) {
     return toDevicePath(rel, rootPath);
   }
 
-  async function autoUploadSaved(doc: vscode.TextDocument, quiet = false): Promise<void> {
-    const ws = vscode.workspace.getWorkspaceFolder(doc.uri);
-    if (!ws) return;
-    const deviceDest = await autoSyncTarget(doc, true);
-    if (!deviceDest) return;
-    const rel = syncRelative(getSyncRoot(ws), doc.uri.fsPath) ?? deviceDest;
-    syncIndicator.begin();
-    let uploaded = false;
+  /** False when the selected port is a device file that is not there (board unplugged). */
+  async function selectedPortExists(): Promise<boolean | undefined> {
+    const port = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto";
+    if (!port.startsWith("/dev/")) return undefined; // auto, or a Windows COM port
+    try { await fs.access(port); return true; } catch { return false; }
+  }
+
+  /** Keeps a save that could not be uploaded, and says why (unless `quiet`). */
+  async function reportAutoUploadFailure(failed: PendingUpload[], error: unknown, quiet: boolean): Promise<void> {
+    for (const item of failed) pending.add(item);
+    if (quiet || failed.length === 0) return;
+    const what = failed.length === 1 ? failed[0].rel : `${failed.length} files`;
+    const message = uploadFailureMessage(what, error, { plural: failed.length > 1, portExists: await selectedPortExists() });
+    const choice = await vscode.window.showWarningMessage(message, "Upload now");
+    if (choice === "Upload now") await flushPendingUploads(true);
+  }
+
+  /**
+   * Saves that arrive together (Save All) are uploaded together: many small files in
+   * few mpremote processes instead of one process each. A single save waits only
+   * SAVE_BATCH_MS for others before it uploads.
+   */
+  const SAVE_BATCH_MS = 40;
+  type QueuedSave = { doc: vscode.TextDocument; quiet: boolean; done: () => void };
+  let saveQueue: QueuedSave[] = [];
+  let saveTimer: NodeJS.Timeout | undefined;
+
+  /** Uploads a saved document when auto-sync applies. Resolves once its upload finished or failed. */
+  function autoUploadSaved(doc: vscode.TextDocument, quiet = false): Promise<void> {
+    return new Promise<void>(done => {
+      saveQueue.push({ doc, quiet, done });
+      if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = undefined; void drainSaveQueue(); }, SAVE_BATCH_MS);
+    });
+  }
+
+  async function drainSaveQueue(): Promise<void> {
+    const queued = saveQueue;
+    saveQueue = [];
     try {
-      const sha = createHash("sha256").update(await fs.readFile(doc.uri.fsPath)).digest("hex");
-      await withAutoSuspend(() => mp.cpToDevice(doc.uri.fsPath, deviceDest));
-      uploaded = true;
-      rememberBoardSha(deviceDest, sha);
-      syncIndicator.end(rel);
-      tree.addNode(deviceDest, false);
-      pending.remove(deviceDest);
+      // The same file saved twice is uploaded once
+      const byUri = new Map<string, vscode.TextDocument>();
+      for (const q of queued) byUri.set(q.doc.uri.toString(), q.doc);
+      const quiet = queued.every(q => q.quiet);
+      const items: PendingUpload[] = [];
+      for (const doc of byUri.values()) {
+        const ws = vscode.workspace.getWorkspaceFolder(doc.uri);
+        if (!ws) continue;
+        const devicePath = await autoSyncTarget(doc, true);
+        if (!devicePath) continue;
+        items.push({ localPath: doc.uri.fsPath, devicePath, rel: syncRelative(getSyncRoot(ws), doc.uri.fsPath) ?? devicePath });
+      }
+      if (items.length === 1) await uploadSavedOne(items[0], quiet);
+      else if (items.length > 1) await uploadSavedMany(items, quiet);
+    } catch (e) {
+      log.error("Auto-upload failed:", e);
+    } finally {
+      for (const q of queued) q.done();
     }
-    catch (e) {
-      if (!uploaded) syncIndicator.end(rel, shortError(e));
-      log.error(`Auto-upload failed for ${rel}:`, e);
+  }
+
+  async function uploadSavedOne(item: PendingUpload, quiet: boolean): Promise<void> {
+    syncIndicator.begin();
+    try {
+      const sha = createHash("sha256").update(await fs.readFile(item.localPath)).digest("hex");
+      await withAutoSuspend(() => mp.cpToDevice(item.localPath, item.devicePath));
+      rememberBoardSha(item.devicePath, sha);
+      syncIndicator.end(item.rel);
+      tree.addNode(item.devicePath, false);
+      pending.remove(item.devicePath);
+    } catch (e) {
+      syncIndicator.end(item.rel, shortError(e));
+      log.error(`Auto-upload failed for ${item.rel}:`, e);
       // Keep the change so it reaches the board later instead of being lost
-      pending.add({ localPath: doc.uri.fsPath, devicePath: deviceDest, rel });
-      if (quiet) return;
-      const choice = await vscode.window.showWarningMessage(
-        `Board busy: ${rel} was saved locally and will be uploaded before the next Run file or after Stop.`,
-        "Upload now"
-      );
-      if (choice === "Upload now") await flushPendingUploads(true);
+      await reportAutoUploadFailure([item], e, quiet);
     }
+  }
+
+  async function uploadSavedMany(items: PendingUpload[], quiet: boolean): Promise<void> {
+    for (const _ of items) syncIndicator.begin();
+    const shas = new Map<string, string>();
+    let result: mp.BatchCopyResult;
+    try {
+      for (const i of items) shas.set(i.devicePath, createHash("sha256").update(await fs.readFile(i.localPath)).digest("hex"));
+      result = await withAutoSuspend(async () => {
+        // Files not seen on the board in this session may be in new folders: create
+        // them first in one call (a batch with a missing folder fails and is then
+        // retried file by file, which took 8.7 s instead of 2.6 s for 6 files)
+        const unknown = items.filter(i => !knowsBoardFile(i.devicePath)).map(i => i.devicePath);
+        if (unknown.length > 0) await mp.makeFoldersFor(unknown);
+        // Large files still go one by one (delta or compressed)
+        return mp.cpManyToDevice(items.map(i => ({ local: i.localPath, device: i.devicePath })), undefined, true);
+      });
+    } catch (e) {
+      for (const i of items) syncIndicator.end(i.rel, shortError(e));
+      log.error(`Auto-upload of ${items.length} files failed:`, e);
+      await reportAutoUploadFailure(items, e, quiet);
+      return;
+    }
+    const failedErr = new Map(result.failed.map(f => [f.file, f.error]));
+    const failed: PendingUpload[] = [];
+    for (const i of items) {
+      const err = failedErr.get(i.devicePath);
+      if (err !== undefined) {
+        syncIndicator.end(i.rel, shortError(err));
+        log.error(`Auto-upload failed for ${i.rel}: ${err}`);
+        failed.push(i);
+        continue;
+      }
+      rememberBoardSha(i.devicePath, shas.get(i.devicePath)!);
+      syncIndicator.end(i.rel);
+      tree.addNode(i.devicePath, false);
+      pending.remove(i.devicePath);
+    }
+    log.info(`Auto-sync: uploaded ${items.length - failed.length} of ${items.length} saved files together`);
+    if (failed.length > 0) await reportAutoUploadFailure(failed, new Error(result.failed[0].error), quiet);
   }
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument(async (doc) => {

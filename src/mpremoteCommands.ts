@@ -154,8 +154,16 @@ function boardNotice(message: string): void {
  * onUploaded: called after "Run file" uploaded the file, so the views can catch up.
  * uploadFirst: upload the active file in the same mpremote call that runs it
  * (`fs cp -f … + exec …`), used by F5 on an unsaved file with auto-sync on.
+ * onSentWithRun: called when that combined command was sent to the terminal. The
+ * extension cannot see whether the copy worked (the terminal runs it), so the file
+ * is not marked as confirmed on the board: the run code checks its hash, and the
+ * next Run file checks the board again.
  */
-export type RunFileHooks = { onUploaded?: (devicePath: string) => void; uploadFirst?: boolean };
+export type RunFileHooks = {
+  onUploaded?: (devicePath: string) => void;
+  uploadFirst?: boolean;
+  onSentWithRun?: (devicePath: string) => void;
+};
 
 /**
  * SHA-256 of files this session put on the board (board path → hash). When the
@@ -163,13 +171,21 @@ export type RunFileHooks = { onUploaded?: (devicePath: string) => void; uploadFi
  * the run code still checks the hash on the board before running.
  */
 const boardSha = new Map<string, string>();
+/** Board paths this session uploaded or checked, so their folder exists on the board. */
+const boardPaths = new Set<string>();
 /** True when this session uploaded (or checked) `devicePath`, so its folder exists on the board. */
-export function knowsBoardFile(devicePath: string): boolean { return boardSha.has(devicePath); }
-export function rememberBoardSha(devicePath: string, sha256: string): void { boardSha.set(devicePath, sha256.toLowerCase()); }
+export function knowsBoardFile(devicePath: string): boolean { return boardPaths.has(devicePath); }
+/** The board copy of `devicePath` is known to have this hash (it was uploaded or checked). */
+export function rememberBoardSha(devicePath: string, sha256: string): void {
+  boardSha.set(devicePath, sha256.toLowerCase());
+  boardPaths.add(devicePath);
+}
 /** Forget one board path (and anything under it), or everything when called without a path. */
 export function forgetBoardSha(devicePath?: string): void {
-  if (devicePath === undefined) { boardSha.clear(); return; }
-  for (const k of [...boardSha.keys()]) if (k === devicePath || k.startsWith(devicePath.replace(/\/$/, "") + "/")) boardSha.delete(k);
+  if (devicePath === undefined) { boardSha.clear(); boardPaths.clear(); return; }
+  const under = (k: string) => k === devicePath || k.startsWith(devicePath.replace(/\/$/, "") + "/");
+  for (const k of [...boardSha.keys()]) if (under(k)) boardSha.delete(k);
+  for (const k of [...boardPaths]) if (under(k)) boardPaths.delete(k);
 }
 
 /**
@@ -267,9 +283,10 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
   if (uploadInRun) {
     // mpremote stops at the copy if it fails, so the old board copy never runs
     args.push("fs", "cp", "-f", filePath, `:${devicePath}`, "+");
-    rememberBoardSha(devicePath, localSha);
+    // Not confirmed: if the copy fails in the terminal, the next Run file checks the board
+    boardSha.delete(devicePath);
     log.info(`Run file: uploading ${rel} to ${devicePath} and running it in one call`);
-    hooks.onUploaded?.(devicePath);
+    hooks.onSentWithRun?.(devicePath);
   }
   args.push("exec", buildBoardRunCode(devicePath, traceName, expectedSha));
   const cmd = await buildMpremoteTerminalCommand(args);
