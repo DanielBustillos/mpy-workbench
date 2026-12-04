@@ -34,6 +34,7 @@ import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, d
 import { log } from "./logger";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
+import { SyncIndicator, shortError } from "./syncIndicator";
 
 export function activate(context: vscode.ExtensionContext) {
   // Check if mpremote is available
@@ -289,6 +290,9 @@ export function activate(context: vscode.ExtensionContext) {
   autoSyncStatus.command = 'mpyWorkbench.toggleWorkspaceAutoSync';
   autoSyncStatus.tooltip = 'Toggle workspace Auto-Sync on Save';
   context.subscriptions.push(autoSyncStatus);
+  // Two dots that show whether the last save reached the board (#41)
+  const syncIndicator = new SyncIndicator();
+  context.subscriptions.push(syncIndicator.onDidChange(() => { void refreshAutoSyncStatus(); }));
 
   // Status bar item for canceling all tasks
   const cancelTasksStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
@@ -324,6 +328,7 @@ export function activate(context: vscode.ExtensionContext) {
       if (manual) vscode.window.showInformationMessage("Board: no pending uploads");
       return;
     }
+    syncIndicator.begin();
     const result = await pending.flush(async (item) => {
       try {
         await fs.access(item.localPath);
@@ -333,6 +338,10 @@ export function activate(context: vscode.ExtensionContext) {
       await withAutoSuspend(() => mp.cpToDevice(item.localPath, item.devicePath));
       tree.addNode(item.devicePath, false);
     });
+    // Pending files are saves that auto-sync could not upload: show the outcome too
+    if (result.failed.length > 0) syncIndicator.end(result.failed[0].rel, shortError(result.failed[0].error));
+    else if (result.uploaded.length > 0) syncIndicator.end(`${result.uploaded.length} pending file(s)`);
+    else syncIndicator.abort(); // another flush was already running
     if (result.uploaded.length > 0) {
       vscode.window.showInformationMessage(`Board: uploaded ${result.uploaded.length} pending file(s): ${result.uploaded.join(", ")}`);
     }
@@ -358,8 +367,20 @@ export function activate(context: vscode.ExtensionContext) {
         return;
       }
       const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath);
-      autoSyncStatus.text = enabled ? 'MPY: AutoSync ON' : 'MPY: AutoSync OFF';
-      autoSyncStatus.color = enabled ? undefined : new vscode.ThemeColor('statusBarItem.warningForeground');
+      if (enabled) {
+        const v = syncIndicator.view();
+        autoSyncStatus.text = `${v.dots} MPY: AutoSync ON`;
+        autoSyncStatus.tooltip = `${v.detail}\nClick to turn Auto-Sync on Save off.`;
+        autoSyncStatus.color = v.state === 'syncing' ? new vscode.ThemeColor('charts.yellow')
+          : v.state === 'error' ? new vscode.ThemeColor('statusBarItem.errorForeground') : undefined;
+        autoSyncStatus.backgroundColor = v.state === 'error' ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
+      } else {
+        syncIndicator.reset();
+        autoSyncStatus.text = 'MPY: AutoSync OFF';
+        autoSyncStatus.tooltip = 'Click to turn Auto-Sync on Save on.';
+        autoSyncStatus.color = new vscode.ThemeColor('statusBarItem.warningForeground');
+        autoSyncStatus.backgroundColor = undefined;
+      }
       autoSyncStatus.show();
       cancelTasksStatus.show();
     } catch (e) {
@@ -1594,12 +1615,17 @@ await ensureMpyWorkbenchDir(ws.uri.fsPath);
       }
     } catch {}
     const deviceDest = toDevicePath(rel, rootPath);
+    syncIndicator.begin();
+    let uploaded = false;
     try {
       await withAutoSuspend(() => mp.cpToDevice(doc.uri.fsPath, deviceDest));
+      uploaded = true;
+      syncIndicator.end(rel);
       tree.addNode(deviceDest, false);
       pending.remove(deviceDest);
     }
     catch (e) {
+      if (!uploaded) syncIndicator.end(rel, shortError(e));
       log.error(`Auto-upload failed for ${rel}:`, e);
       // Keep the change so it reaches the board later instead of being lost
       pending.add({ localPath: doc.uri.fsPath, devicePath: deviceDest, rel });
