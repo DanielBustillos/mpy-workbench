@@ -41,6 +41,25 @@ Most MicroPython tools make you think about two places: your files here, and a c
 
 <!-- TODO: add a short GIF here: edit, Ctrl+S, the program restarts on the board, the mark turns ✓. -->
 
+## How it compares
+
+Two other VS Code extensions work with MicroPython boards. Both are good at things MPY Workbench doesn't do, so pick the one that fits how you work.
+
+| | MPY Workbench | [MicroPico](https://marketplace.visualstudio.com/items?itemName=paulober.pico-w-go) | [Pymakr 2](https://marketplace.visualstudio.com/items?itemName=pycom.pymakr-preview) |
+|---|---|---|---|
+| Made for | Any MicroPython board (tested on ESP32-S3) | Raspberry Pi Pico; ESP32 and others experimental | Pycom boards |
+| Last update | December 2026 | November 2026 | September 2022 |
+| Saving uploads the file | ✅ (auto-sync) | — (upload command) | ✅ (development mode) |
+| Saving restarts the running program | ✅ the file you ran with F5 | — | ✅ restarts `main.py` (development mode) |
+| Each file marked as same, changed here, different or only on the board | ✅ | — | — |
+| Compare a file with the board's copy side by side | ✅ | — | — |
+| Catches up when you plug the board back in | ✅ | — | — |
+| Browse the board's files | ✅ (Files view) | ✅ (virtual workspace) | ✅ (device file explorer) |
+| Auto-completion for MicroPython modules | — (add [micropython-stubs](https://github.com/Josverl/micropython-stubs) yourself) | ✅ built in | — |
+| Device manager (Wi-Fi, mip packages) | — | ✅ Pico W, experimental | — |
+
+— means the extension's own documentation doesn't mention it. Based on each extension's README and Marketplace page in December 2026. If something here is wrong or out of date, please [open an issue](https://github.com/DanielBustillos/mpy-workbench/issues).
+
 ## Get started in 2 minutes
 
 1. **Install mpremote** (version 1.26 or newer):
