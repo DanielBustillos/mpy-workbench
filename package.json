@@ -609,7 +609,7 @@
         "mpyWorkbench.autoSyncOnSave": {
           "type": "boolean",
           "default": false,
-          "description": "Upload files to the board when you save them, in folders where you have not switched it yourself. Off by default, so opening another project never uploads anything. Each folder remembers its own choice (switch it from the Files view title or the board item in the status bar)."
+          "description": "Upload files to the board when you save them, in folders that already use MPY Workbench (they have a .mpy-workbench folder) and where you have not switched it yourself. Other folders always start with auto-sync off, so opening another project never uploads anything. Each folder remembers its own choice (switch it in Sync utilities or from the board item in the status bar)."
         },
         "mpyWorkbench.connect": {
           "type": "string",

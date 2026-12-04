@@ -66,3 +66,15 @@ test("menu: Open Folder instead of auto-sync without a folder; pending files", (
   const toggle = boardMenuItems({ ...base, autoSync: false }).find(i => "command" in i && i.command === "mpyWorkbench.toggleWorkspaceAutoSync") as MenuEntry;
   assert.match(toggle.label, /on$/);
 });
+
+test("auto-sync: the folder's choice, then old config.json, then the global setting only with .mpy-workbench", async () => {
+  const { resolveAutoSync } = await import("../boardStatus");
+  // Another project: the global setting does not upload anything
+  assert.equal(resolveAutoSync({ global: true, hasWorkbenchDir: false }), false);
+  assert.equal(resolveAutoSync({ global: true, hasWorkbenchDir: true }), true);
+  assert.equal(resolveAutoSync({ global: false, hasWorkbenchDir: true }), false);
+  assert.equal(resolveAutoSync({ legacy: true, global: false, hasWorkbenchDir: true }), true);
+  assert.equal(resolveAutoSync({ legacy: false, global: true, hasWorkbenchDir: true }), false);
+  assert.equal(resolveAutoSync({ stored: false, legacy: true, global: true, hasWorkbenchDir: true }), false);
+  assert.equal(resolveAutoSync({ stored: true, global: false, hasWorkbenchDir: false }), true);
+});

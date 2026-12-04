@@ -9,7 +9,7 @@ import * as mp from "./mpremote";
 import { runMpremote } from "./mpremote";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
-import { buildManifest, diffManifests, saveManifest, loadManifest, defaultIgnorePatterns, createIgnoreMatcher, createEmptyManifest, Manifest, entryKind, isSymlink } from "./sync";
+import { buildManifest, defaultIgnorePatterns, createIgnoreMatcher, entryKind, isSymlink } from "./sync";
 import {
   disconnectReplTerminal,
   restartReplInExistingTerminal,
@@ -33,7 +33,8 @@ import {
   getLastRunFile,
   rerunLastFile,
   onBoardShaRemembered,
-  setBoardShaStore
+  setBoardShaStore,
+  getConfiguredDevice
 } from "./mpremoteCommands";
 import { RunOnSave } from "./runOnSave";
 import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython, installMpremote } from "./pythonInterpreter";
@@ -42,7 +43,7 @@ import { initBoardTerminal } from "./boardTerminal";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
 import { SyncIndicator, shortError, uploadFailureMessage } from "./syncIndicator";
-import { BoardMode, BoardState, boardMenuItems, boardStatusView } from "./boardStatus";
+import { BoardMode, BoardState, boardMenuItems, boardStatusView, resolveAutoSync } from "./boardStatus";
 import { needsDownload, needsUpload } from "./batchTransfer";
 import { MIN_COMPRESS_BYTES } from "./compressedUpload";
 import { countSuccess, readReviewState, shouldAskForReview, afterReviewAnswer, REVIEW_URL } from "./reviewPrompt";
@@ -70,12 +71,6 @@ export function activate(context: vscode.ExtensionContext) {
   // Helper to get default ignore patterns as Set for compatibility
   function getDefaultIgnoreSet(): Set<string> {
     return new Set(defaultIgnorePatterns());
-  }
-
-  // Any open folder can be synced: there is no setup step (the old "Initialize
-  // Workspace"). .mpy-workbench/ is only created for a custom .mpyignore.
-  function hasWorkspace(): boolean {
-    return !!vscode.workspace.workspaceFolders?.length;
   }
 
   // Helper for delays in retry logic
@@ -178,14 +173,21 @@ export function activate(context: vscode.ExtensionContext) {
   }
 
   // Auto-sync on save for this project: kept by VS Code (workspaceState); then the
-  // .mpy-workbench/config.json of older versions; then the global setting.
+  // .mpy-workbench/config.json of older versions; then the global setting, only in
+  // folders that have .mpy-workbench (resolveAutoSync in boardStatus.ts).
   const AUTO_SYNC_KEY = "mpyWorkbench.autoSyncOnSave";
   async function workspaceAutoSyncEnabled(wsPath: string): Promise<boolean> {
     const stored = context.workspaceState.get<boolean>(AUTO_SYNC_KEY);
     if (typeof stored === 'boolean') return stored;
     const cfg = await readWorkspaceConfig(wsPath);
-    if (typeof cfg.autoSyncOnSave === 'boolean') return cfg.autoSyncOnSave;
-    return vscode.workspace.getConfiguration().get<boolean>('mpyWorkbench.autoSyncOnSave', false);
+    let hasWorkbenchDir = false;
+    try { await fs.access(path.join(wsPath, MPY_WORKBENCH_DIR)); hasWorkbenchDir = true; } catch { /* other project */ }
+    return resolveAutoSync({
+      stored,
+      legacy: typeof cfg.autoSyncOnSave === 'boolean' ? cfg.autoSyncOnSave : undefined,
+      global: vscode.workspace.getConfiguration().get<boolean>('mpyWorkbench.autoSyncOnSave', false),
+      hasWorkbenchDir,
+    });
   }
 
   // Context key for welcome UI when no port is selected
@@ -404,8 +406,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   /** Current state shown by the board item and its menu. */
   async function currentBoardState(): Promise<BoardState> {
-    const connect = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto");
-    const port = connect && connect !== "auto" ? connect.replace(/^serial:\/\//, "") : undefined;
+    const port = getConfiguredDevice();
     const ws = vscode.workspace.workspaceFolders?.[0];
     const hasFolder = !!ws;
     const autoSync = !!ws && await workspaceAutoSyncEnabled(ws.uri.fsPath);
@@ -415,9 +416,19 @@ export function activate(context: vscode.ExtensionContext) {
     return { port, mode, linkEnabled, hasFolder, autoSync, sync: syncIndicator.view(), busy: opsInFlight, pending: pending.size };
   }
 
+  // Several refreshes can overlap (an upload ends while the mode changes): only the
+  // latest one is shown. The Sync utilities row follows auto-sync changes from anywhere.
+  let statusRefreshes = 0;
+  let shownAutoSync: boolean | undefined;
   async function refreshAutoSyncStatus() {
+    const seq = ++statusRefreshes;
     try {
       const st = await currentBoardState();
+      if (seq !== statusRefreshes) return;
+      if (st.autoSync !== shownAutoSync) {
+        if (shownAutoSync !== undefined) syncTree.refreshTree();
+        shownAutoSync = st.autoSync;
+      }
       if (!st.autoSync) syncIndicator.reset();
       const v = boardStatusView(st);
       boardStatus.text = v.text;
