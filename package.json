@@ -2,7 +2,7 @@
   "name": "mpy-workbench",
   "icon": "media/logo.png",
   "displayName": "MPY Workbench – MicroPython",
-  "description": "Work on your MicroPython board as if it were a local folder: save to upload (and restart the running program), Run file in one click, see what differs. ESP32 and more, via mpremote.",
+  "description": "Run, sync & REPL on ESP32/Pico: work on the board as if it were a local folder. Via mpremote.",
   "version": "0.4.2",
   "publisher": "DanielBucam",
   "engines": {

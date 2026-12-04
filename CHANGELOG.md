@@ -3,6 +3,7 @@
 ## [Sin publicar]
 ### Cambiado
 - La ficha del Marketplace, el README, la guía y el recorrido de inicio hablan de **▶ Run file** y **■ Stop** (los botones de arriba del editor) en lugar de F5 y Cmd+F2; los atajos quedan mencionados como opción.
+- La descripción del Marketplace empieza por lo que hace y para qué placas ("Run, sync & REPL on ESP32/Pico…"), que es lo que se alcanza a ver en la lista de extensiones de VS Code.
 
 ## [0.4.2] - 2026-12-04
 ### Cambiado
