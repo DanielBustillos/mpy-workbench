@@ -36,12 +36,14 @@ function runInPython(data: Buffer, opts: Parameters<typeof planCompressedUpload>
   const dir = mkdtempSync(path.join(tmpdir(), "mpywb-b64-")).split(path.sep).join("/");
   try {
     const dst = `${dir}/sub/img.bin`;
-    const plan = planCompressedUpload(data, dst, opts)!;
+    // Board paths start at "/": drop a Windows drive letter ("C:"), and run Python from
+    // that drive so "/Users/..." still points at the temp folder
+    const plan = planCompressedUpload(data, dst.replace(/^[A-Za-z]:/, ""), opts)!;
     assert.equal(plan.mode, "base64");
     let out = "";
     for (const args of plan.processes) {
       for (const code of args.filter((_, i) => args[i - 1] === "exec")) {
-        const res: SpawnSyncReturns<string> = spawnSync(py!, ["-c", code], { encoding: "utf8" });
+        const res: SpawnSyncReturns<string> = spawnSync(py!, ["-c", code], { encoding: "utf8", cwd: dir });
         assert.equal(res.status, 0, String(res.stderr));
         out += String(res.stdout);
       }
