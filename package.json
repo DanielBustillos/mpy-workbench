@@ -3,7 +3,7 @@
   "icon": "media/logo.png",
   "displayName": "MPY Workbench",
   "description": "Browse and manage MicroPython files on ESP32 and similar boards via mpremote. Requires mpremote >= 1.26.",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "publisher": "DanielBucam",
   "engines": {
     "vscode": "^1.84.0"
@@ -74,7 +74,7 @@
       "mpyWorkbenchFs": [
         {
           "id": "mpyWorkbenchFsView",
-          "name": "Files",
+          "name": "Board Files",
           "icon": "$(files)"
         },
         {
@@ -97,116 +97,140 @@
     "commands": [
       {
         "command": "mpyWorkbench.refresh",
-        "title": "MPY Workbench: Refresh",
+        "title": "Refresh",
+        "category": "MPY Workbench",
         "icon": "$(refresh)"
       },
       {
         "command": "mpyWorkbench.initializeWorkspace",
-        "title": "MPY Workbench: Initialize Workspace"
+        "title": "Initialize Workspace",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.openFile",
-        "title": "MPY Workbench: Open File from board"
+        "title": "Open File from board",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.uploadActiveFile",
-        "title": "MPY Workbench: Upload Active File"
+        "title": "Upload Active File",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.newFileBoardAndLocal",
-        "title": "MPY Workbench: New File (Board + Local)",
+        "title": "New File (Board + Local)",
+        "category": "MPY Workbench",
         "icon": "$(new-file)"
       },
       {
         "command": "mpyWorkbench.newFileInTree",
-        "title": "MPY Workbench: New File Here",
+        "title": "New File Here",
+        "category": "MPY Workbench",
         "icon": "$(new-file)"
       },
       {
         "command": "mpyWorkbench.newFolderInTree",
-        "title": "MPY Workbench: New Folder Here",
+        "title": "New Folder Here",
+        "category": "MPY Workbench",
         "icon": "$(new-folder)"
       },
       {
         "command": "mpyWorkbench.renameNode",
-        "title": "MPY Workbench: Rename File/Folder",
+        "title": "Rename File/Folder",
+        "category": "MPY Workbench",
         "icon": "$(edit)"
       },
       {
         "command": "mpyWorkbench.pickPort",
-        "title": "MPY Workbench: Select Serial Port",
+        "title": "Select Serial Port",
+        "category": "MPY Workbench",
         "icon": "$(plug)"
       },
       {
         "command": "mpyWorkbench.setPort",
-        "title": "MPY Workbench: Use This Port"
+        "title": "Use This Port",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.mkdir",
-        "title": "MPY Workbench: New Folder"
+        "title": "New Folder",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.openSerial",
-        "title": "MPY Workbench: Open Serial Monitor",
+        "title": "Open Serial Monitor",
+        "category": "MPY Workbench",
         "icon": "$(terminal)"
       },
       {
         "command": "mpyWorkbench.openRepl",
-        "title": "MPY Workbench: Open REPL",
+        "title": "Open REPL",
+        "category": "MPY Workbench",
         "icon": "$(terminal)"
       },
       {
         "command": "mpyWorkbench.runActiveFile",
-        "title": "MPY Workbench: Run file",
+        "title": "Run file",
+        "category": "MPY Workbench",
         "icon": "$(play)"
       },
       {
         "command": "mpyWorkbench.stop",
-        "title": "MPY Workbench: Stop (Ctrl-C/A/D)",
+        "title": "Stop (Ctrl-C/A/D)",
+        "category": "MPY Workbench",
         "icon": "$(debug-stop)"
       },
       {
         "command": "mpyWorkbench.softReset",
-        "title": "MPY Workbench: Soft Reset (Ctrl-D)",
+        "title": "Soft Reset (Ctrl-D)",
+        "category": "MPY Workbench",
         "icon": "$(debug-restart)"
       },
       {
         "command": "mpyWorkbench.syncBaseline",
-        "title": "MPY Workbench: Sync all files (Local → Board)",
+        "title": "Sync all files (Local → Board)",
+        "category": "MPY Workbench",
         "icon": "$(cloud-upload)"
       },
       {
         "command": "mpyWorkbench.syncBaselineFromBoard",
-        "title": "MPY Workbench: Sync all files (Board → Local)",
+        "title": "Sync all files (Board → Local)",
+        "category": "MPY Workbench",
         "icon": "$(cloud-download)"
       },
       {
         "command": "mpyWorkbench.serialSendCtrlC",
-        "title": "MPY Workbench: Interrupt (Ctrl-C, Ctrl-B)",
+        "title": "Interrupt (Ctrl-C, Ctrl-B)",
+        "category": "MPY Workbench",
         "icon": "$(debug-pause)"
       },
       {
         "command": "mpyWorkbench.openFileFromLocal",
-        "title": "MPY Workbench: Open File from Local (default)",
+        "title": "Open File from Local (default)",
+        "category": "MPY Workbench",
         "icon": "$(file-directory)"
       },
       {
         "command": "mpyWorkbench.syncFileLocalToBoard",
-        "title": "MPY Workbench: Sync File Local → Board",
+        "title": "Sync File Local → Board",
+        "category": "MPY Workbench",
         "icon": "$(cloud-upload)"
       },
       {
         "command": "mpyWorkbench.syncFileBoardToLocal",
-        "title": "MPY Workbench: Sync File Board → Local",
+        "title": "Sync File Board → Local",
+        "category": "MPY Workbench",
         "icon": "$(cloud-download)"
       },
       {
         "command": "mpyWorkbench.delete",
-        "title": "MPY Workbench: Delete from Board"
+        "title": "Delete from Board",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.deleteBoardAndLocal",
-        "title": "MPY Workbench: Delete from Board and Local",
+        "title": "Delete from Board and Local",
+        "category": "MPY Workbench",
         "icon": {
           "light": "./media/trash-red.svg",
           "dark": "./media/trash-red.svg"
@@ -214,31 +238,37 @@
       },
       {
         "command": "mpyWorkbench.runFromView",
-        "title": "MPY Workbench: Run Command (View Wrapper)"
+        "title": "Run Command (View Wrapper)",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.syncBaselineFromView",
-        "title": "MPY Workbench: Sync all files (Local → Board) (View)",
+        "title": "Sync all files (Local → Board) (View)",
+        "category": "MPY Workbench",
         "icon": "$(cloud-upload)"
       },
       {
         "command": "mpyWorkbench.syncBaselineFromBoardFromView",
-        "title": "MPY Workbench: Sync all files (Board → Local) (View)",
+        "title": "Sync all files (Board → Local) (View)",
+        "category": "MPY Workbench",
         "icon": "$(cloud-download)"
       },
       {
         "command": "mpyWorkbench.runActiveFileFromView",
-        "title": "MPY Workbench: Run file (View)",
+        "title": "Run file (View)",
+        "category": "MPY Workbench",
         "icon": "$(play)"
       },
       {
         "command": "mpyWorkbench.openReplFromView",
-        "title": "MPY Workbench: Open REPL (View)",
+        "title": "Open REPL (View)",
+        "category": "MPY Workbench",
         "icon": "$(terminal)"
       },
       {
         "command": "mpyWorkbench.deleteAllBoard",
-        "title": "MPY Workbench: Clear Device Files",
+        "title": "Clear Device Files",
+        "category": "MPY Workbench",
         "icon": {
           "light": "./media/trash-red.svg",
           "dark": "./media/trash-red.svg"
@@ -246,7 +276,8 @@
       },
       {
         "command": "mpyWorkbench.deleteAllBoardFromView",
-        "title": "MPY Workbench: Clear Device Files (View)",
+        "title": "Clear Device Files (View)",
+        "category": "MPY Workbench",
         "icon": {
           "light": "./media/trash-red.svg",
           "dark": "./media/trash-red.svg"
@@ -254,87 +285,91 @@
       },
       {
         "command": "mpyWorkbench.toggleWorkspaceAutoSync",
-        "title": "MPY Workbench: Toggle workspace Auto-Sync on Save"
+        "title": "Toggle workspace Auto-Sync on Save",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.uploadToBoard",
-        "title": "MPY Workbench: Upload to Board",
+        "title": "Upload to Board",
+        "category": "MPY Workbench",
         "icon": "$(cloud-upload)"
       },
       {
         "command": "mpyWorkbench.localOpen",
-        "title": "MPY Workbench: Open"
+        "title": "Open",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.localCut",
-        "title": "MPY Workbench: Cut"
+        "title": "Cut",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.localCopy",
-        "title": "MPY Workbench: Copy"
+        "title": "Copy",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.localCopyPath",
-        "title": "MPY Workbench: Copy Path"
+        "title": "Copy Path",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.localCopyRelativePath",
-        "title": "MPY Workbench: Copy Relative Path"
+        "title": "Copy Relative Path",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.localRename",
-        "title": "MPY Workbench: Rename"
+        "title": "Rename",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.localDelete",
-        "title": "MPY Workbench: Delete"
+        "title": "Delete",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.downloadFileFromBoard",
-        "title": "MPY Workbench: Download File from Board",
+        "title": "Download File from Board",
+        "category": "MPY Workbench",
         "icon": "$(cloud-download)"
       },
       {
         "command": "mpyWorkbench.cancelAllTasks",
-        "title": "MPY Workbench: Cancel All Tasks"
+        "title": "Cancel All Tasks",
+        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.showLog",
-        "title": "MPY Workbench: Show Log"
+        "title": "Show Log",
+        "category": "MPY Workbench"
+      },
+      {
+        "command": "mpyWorkbench.uploadPending",
+        "title": "Upload Pending Files",
+        "category": "MPY Workbench",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "mpyWorkbench.selectPython",
+        "title": "Select Python Interpreter",
+        "category": "MPY Workbench"
+      },
+      {
+        "command": "mpyWorkbench.showWelcome",
+        "title": "Get Started",
+        "category": "MPY Workbench",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "mpyWorkbench.showChangelog",
+        "title": "What's New",
+        "category": "MPY Workbench"
       }
     ],
     "menus": {
       "view/title": [
-        {
-          "command": "mpyWorkbench.syncBaselineFromView",
-          "when": "view == mpyWorkbenchSyncView",
-          "group": "navigation@0"
-        },
-        {
-          "command": "mpyWorkbench.syncBaselineFromBoardFromView",
-          "when": "view == mpyWorkbenchSyncView",
-          "group": "navigation@1"
-        },
-        {
-          "command": "mpyWorkbench.deleteAllBoardFromView",
-          "when": "view == mpyWorkbenchSyncView",
-          "group": "navigation@9"
-        },
-        {
-          "command": "mpyWorkbench.runActiveFileFromView",
-          "when": "view == mpyWorkbenchActionsView",
-          "group": "navigation@0"
-        },
-        {
-          "command": "mpyWorkbench.openReplFromView",
-          "when": "view == mpyWorkbenchActionsView",
-          "group": "navigation@1"
-        },
-        {
-          "command": "mpyWorkbench.serialSendCtrlC",
-          "when": "view == mpyWorkbenchActionsView",
-          "group": "navigation@2"
-        },
         {
           "command": "mpyWorkbench.refresh",
           "when": "view == mpyWorkbenchFsView",
@@ -344,6 +379,16 @@
           "command": "mpyWorkbench.pickPort",
           "when": "view == mpyWorkbenchFsView",
           "group": "navigation@1"
+        },
+        {
+          "submenu": "mpyWorkbench.boardFilesMenu",
+          "when": "view == mpyWorkbenchFsView",
+          "group": "navigation@9"
+        },
+        {
+          "submenu": "mpyWorkbench.localFilesMenu",
+          "when": "view == mpyWorkbenchLocalFilesView",
+          "group": "navigation@9"
         }
       ],
       "view/item/context": [
@@ -531,6 +576,86 @@
           "command": "mpyWorkbench.localDelete",
           "when": "false"
         }
+      ],
+      "mpyWorkbench.boardFilesMenu": [
+        {
+          "command": "mpyWorkbench.newFileBoardAndLocal",
+          "group": "0_create@0"
+        },
+        {
+          "command": "mpyWorkbench.newFileInTree",
+          "group": "0_create@1"
+        },
+        {
+          "command": "mpyWorkbench.newFolderInTree",
+          "group": "0_create@2"
+        },
+        {
+          "command": "mpyWorkbench.openFile",
+          "group": "1_open@0"
+        },
+        {
+          "command": "mpyWorkbench.openFileFromLocal",
+          "group": "1_open@1"
+        },
+        {
+          "command": "mpyWorkbench.syncFileLocalToBoard",
+          "group": "2_sync@0"
+        },
+        {
+          "command": "mpyWorkbench.syncFileBoardToLocal",
+          "group": "2_sync@1"
+        },
+        {
+          "command": "mpyWorkbench.downloadFileFromBoard",
+          "group": "2_sync@2"
+        },
+        {
+          "command": "mpyWorkbench.renameNode",
+          "group": "3_edit@0"
+        },
+        {
+          "command": "mpyWorkbench.delete",
+          "group": "4_delete@0"
+        },
+        {
+          "command": "mpyWorkbench.deleteBoardAndLocal",
+          "group": "4_delete@1"
+        }
+      ],
+      "mpyWorkbench.localFilesMenu": [
+        {
+          "command": "mpyWorkbench.uploadToBoard",
+          "group": "0_board@0"
+        },
+        {
+          "command": "mpyWorkbench.localOpen",
+          "group": "1_open@0"
+        },
+        {
+          "command": "mpyWorkbench.localCut",
+          "group": "2_clipboard@0"
+        },
+        {
+          "command": "mpyWorkbench.localCopy",
+          "group": "2_clipboard@1"
+        },
+        {
+          "command": "mpyWorkbench.localCopyPath",
+          "group": "3_path@0"
+        },
+        {
+          "command": "mpyWorkbench.localCopyRelativePath",
+          "group": "3_path@1"
+        },
+        {
+          "command": "mpyWorkbench.localRename",
+          "group": "4_edit@0"
+        },
+        {
+          "command": "mpyWorkbench.localDelete",
+          "group": "4_edit@1"
+        }
       ]
     },
     "configuration": {
@@ -586,7 +711,7 @@
         "mpyWorkbench.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Override Python interpreter path. Leave empty to use VS Code's configured Python interpreter.",
+          "description": "Python interpreter used to run mpremote. Leave empty to pick one automatically (one that has mpremote installed is preferred). Use the 'MPY Workbench: Select Python Interpreter' command to choose from the ones found on this machine.",
           "scope": "machine-overridable"
         },
         "mpyWorkbench.debugLogging": {
@@ -622,6 +747,104 @@
         "key": "ctrl+f2",
         "mac": "cmd+f2",
         "when": "mpyWorkbench.hasPort && config.mpyWorkbench.thonnyShortcuts && !inDebugMode"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "mpyWorkbench.boardFilesMenu",
+        "label": "Board Files",
+        "icon": "$(menu)"
+      },
+      {
+        "id": "mpyWorkbench.localFilesMenu",
+        "label": "Local Files",
+        "icon": "$(menu)"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "gettingStarted",
+        "title": "Get Started with MPY Workbench",
+        "description": "Set up your board and run your first MicroPython file, step by step.",
+        "steps": [
+          {
+            "id": "python",
+            "title": "Install mpremote",
+            "description": "MPY Workbench needs Python with mpremote installed.\n[Choose Python](command:mpyWorkbench.selectPython)",
+            "media": {
+              "markdown": "media/walkthrough/python.md"
+            },
+            "completionEvents": [
+              "onContext:mpyWorkbench.mpremoteReady"
+            ]
+          },
+          {
+            "id": "connect",
+            "title": "Connect your board",
+            "description": "Plug in your board with a USB data cable and choose its serial port.\n[Select Serial Port](command:mpyWorkbench.pickPort)",
+            "media": {
+              "markdown": "media/walkthrough/connect.md"
+            },
+            "completionEvents": [
+              "onContext:mpyWorkbench.hasPort"
+            ]
+          },
+          {
+            "id": "folder",
+            "title": "Open a project folder",
+            "description": "Your code lives in a folder on your computer.\n[Open Folder](command:workbench.action.files.openFolder)",
+            "media": {
+              "markdown": "media/walkthrough/folder.md"
+            },
+            "completionEvents": [
+              "onContext:workspaceFolderCount != 0"
+            ]
+          },
+          {
+            "id": "init",
+            "title": "Initialize the workspace",
+            "description": "Set up the folder so MPY Workbench can keep it in sync with the board.\n[Initialize Workspace](command:mpyWorkbench.initializeWorkspace)",
+            "media": {
+              "markdown": "media/walkthrough/init.md"
+            },
+            "completionEvents": [
+              "onContext:mpyWorkbench.initialized"
+            ]
+          },
+          {
+            "id": "run",
+            "title": "Run a file on the board",
+            "description": "Open a .py file and press F5. Stop it with ⌘F2 (Ctrl+F2 on Windows and Linux).\n[Run Current File](command:mpyWorkbench.runActiveFile)",
+            "media": {
+              "markdown": "media/walkthrough/run.md"
+            },
+            "completionEvents": [
+              "onCommand:mpyWorkbench.runActiveFile"
+            ]
+          },
+          {
+            "id": "repl",
+            "title": "Try the REPL",
+            "description": "Type MicroPython on the board and see the result right away.\n[Open REPL](command:mpyWorkbench.openRepl)",
+            "media": {
+              "markdown": "media/walkthrough/repl.md"
+            },
+            "completionEvents": [
+              "onCommand:mpyWorkbench.openRepl"
+            ]
+          },
+          {
+            "id": "files",
+            "title": "Manage the board's files",
+            "description": "See, upload, download and sync the files on the board.\n[Show Board Files](command:workbench.view.extension.mpyWorkbenchFs)",
+            "media": {
+              "markdown": "media/walkthrough/files.md"
+            },
+            "completionEvents": [
+              "onView:mpyWorkbenchFsView"
+            ]
+          }
+        ]
       }
     ]
   }

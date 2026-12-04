@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { actionTooltip } from "./shortcuts";
 
 export interface ActionNode {
   id: string;
@@ -26,6 +27,8 @@ export class ActionsTree implements vscode.TreeDataProvider<ActionNode> {
     item.contextValue = "action";
     // Route via a wrapper so clicking in the view won't trigger kill/ctrl-c pre-ops
     item.command = { command: "mpyWorkbench.runFromView", title: element.label, arguments: [element.command, ...(element.args ?? [])] };
+    const shortcutsEnabled = vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.thonnyShortcuts", true);
+    item.tooltip = actionTooltip(element.id, process.platform, shortcutsEnabled);
     // Icons for actions
     if (element.id === "runActive") {
       item.iconPath = new vscode.ThemeIcon("play", new vscode.ThemeColor("charts.green"));

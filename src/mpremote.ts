@@ -2,8 +2,9 @@ import { execFile, ChildProcess } from "node:child_process";
 import * as vscode from "vscode";
 import * as path from "node:path";
 import * as fs from "node:fs";
-import { getPythonPath } from "./pythonInterpreter";
+import { getPythonPath, reportMissingMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
+import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, parseBoardFileProbe } from "./boardRun";
 
 function normalizeConnect(c: string): string {
   if (c.startsWith("serial://")) return c.replace(/^serial:\/\//, "");
@@ -187,6 +188,8 @@ export function runMpremote(args: string[], opts: { cwd?: string; retryOnFailure
         if (err) {
           const emsg = String(stderr || err?.message || "");
           const errorStr = emsg.toLowerCase();
+          // "No module named mpremote": show the actionable warning (once per few minutes)
+          reportMissingMpremote(emsg);
 
           // Mark connection as unhealthy on certain errors
           if (port && (errorStr.includes("device not configured") ||
@@ -942,20 +945,13 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
     const parentDir = deviceArg.substring(0, deviceArg.lastIndexOf('/'));
     
     if (parentDir && parentDir !== "" && parentDir !== "/") {
-      log.debug(`cpToDevice: Creating parent directory: ${parentDir}`);
+      log.debug(`cpToDevice: Creating parent directories: ${parentDir}`);
       try {
-        // Create parent directory with -p flag (recursive, like mkdir -p)
-        await runMpremote(["connect", connect, "fs", "mkdir", "-p", parentDir], { retryOnFailure: true });
-        log.debug(`cpToDevice: ✓ Parent directory created: ${parentDir}`);
+        // `mpremote fs mkdir` has no -p: create every missing level in one call
+        await runMpremote(["connect", connect, "exec", buildMakeDirsCode(parentDir)], { retryOnFailure: true });
       } catch (mkdirError: any) {
-        // Directory might already exist, which is fine
-        const errorStr = String(mkdirError?.message || mkdirError).toLowerCase();
-        if (!errorStr.includes("file exists") && !errorStr.includes("directory exists")) {
-          log.warn(`cpToDevice: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
-          // Continue anyway - the directory might already exist
-        } else {
-          log.debug(`cpToDevice: ✓ Parent directory already exists: ${parentDir}`);
-        }
+        // The copy below reports the real problem if the folder is still missing
+        log.warn(`cpToDevice: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
       }
     }
 
@@ -1097,20 +1093,12 @@ export async function uploadReplacing(localPath: string, devicePath: string): Pr
     const parentDir = deviceArg.substring(0, deviceArg.lastIndexOf('/'));
     
     if (parentDir && parentDir !== "" && parentDir !== "/") {
-      log.debug(`uploadReplacing: Creating parent directory: ${parentDir}`);
+      log.debug(`uploadReplacing: Creating parent directories: ${parentDir}`);
       try {
-        // Create parent directory with -p flag (recursive, like mkdir -p)
-        await runMpremote(["connect", connect, "fs", "mkdir", "-p", parentDir], { retryOnFailure: true });
-        log.debug(`uploadReplacing: ✓ Parent directory created: ${parentDir}`);
+        // `mpremote fs mkdir` has no -p: create every missing level in one call
+        await runMpremote(["connect", connect, "exec", buildMakeDirsCode(parentDir)], { retryOnFailure: true });
       } catch (mkdirError: any) {
-        // Directory might already exist, which is fine
-        const errorStr = String(mkdirError?.message || mkdirError).toLowerCase();
-        if (!errorStr.includes("file exists") && !errorStr.includes("directory exists")) {
-          log.warn(`uploadReplacing: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
-          // Continue anyway - the directory might already exist
-        } else {
-          log.debug(`uploadReplacing: ✓ Parent directory already exists: ${parentDir}`);
-        }
+        log.warn(`uploadReplacing: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
       }
     }
 
@@ -1285,30 +1273,25 @@ export async function deleteFolderRecursive(p: string): Promise<void> {
   await deleteAny(p);
 }
 
-export async function fileExists(p: string): Promise<boolean> {
+/**
+ * Asks the board whether `p` exists and, for a file, its SHA-256. Throws when the
+ * board cannot be reached (e.g. the port is busy), so callers can tell that apart
+ * from a missing file.
+ */
+export async function boardFileInfo(p: string): Promise<BoardFileInfo> {
   const connect = normalizeConnect(vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto") || "auto");
   if (!connect || connect === "auto") throw new Error("Select a specific serial port first");
+  const pathArg = p && p !== "/" ? p : "/";
+  const { stdout } = await runMpremote(["connect", connect, "exec", buildBoardFileProbe(pathArg)], { retryOnFailure: false });
+  return parseBoardFileProbe(stdout);
+}
 
+/** True when `p` (file or folder) exists on the board; false if it is missing or the board cannot be reached. */
+export async function fileExists(p: string): Promise<boolean> {
   try {
-    const pathArg = p && p !== "/" ? p : "/";
-    await runMpremote(["connect", connect, "fs", "stat", pathArg]);
-    return true; // Exit code 0 = success = file exists
+    return (await boardFileInfo(p)).exists;
   } catch (error: any) {
-    const errorStr = String(error?.message || error).toLowerCase();
-    // Check for "file not found" type errors
-    if (errorStr.includes("no such file") ||
-        errorStr.includes("file not found") ||
-        errorStr.includes("does not exist")) {
-      return false;
-    }
-    // Re-throw connection or other serious errors
-    if (errorStr.includes("serialexception") ||
-        errorStr.includes("device not configured") ||
-        errorStr.includes("connection failed")) {
-      log.warn(`Serial connection error during file check: ${errorStr}`);
-      return false;
-    }
-    // For other errors, assume file doesn't exist
+    log.warn(`fileExists(${p}): could not check the board:`, error?.message ?? error);
     return false;
   }
 }

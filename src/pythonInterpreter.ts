@@ -1,391 +1,268 @@
 import * as vscode from 'vscode';
-import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { log } from './logger';
+import {
+    MPREMOTE_MIN_VERSION,
+    PythonCandidate,
+    dedupeCandidates,
+    fallbackPythonPaths,
+    isExternallyManagedError,
+    isMissingMpremoteError,
+    isVersionAtLeast,
+    parseMpremoteVersion
+} from './pythonCandidates';
 
 const execFileAsync = promisify(execFile);
 
-/**
- * Utility for getting the Python interpreter path configured in VS Code
- */
-export class PythonInterpreterManager {
-    private static cachedInterpreter: string | null = null;
-    private static lastCacheTime = 0;
-    private static readonly CACHE_DURATION = 30000; // 30 seconds
-    private static lastMpremoteNotification = 0;
-    private static readonly NOTIFICATION_COOLDOWN = 300000; // 5 minutes
+/** What we learned by running a candidate interpreter. */
+interface Probe {
+    /** The interpreter runs at all. */
+    runs: boolean;
+    /** Real executable (sys.executable), shown to the user. */
+    executable?: string;
+    /** mpremote version when `python -m mpremote` works. */
+    mpremoteVersion?: string;
+}
 
-    /**
-     * Get the Python interpreter path configured in VS Code
-     * @param workspaceFolder Optional workspace folder to get workspace-specific interpreter
-     * @returns Promise<string> The Python interpreter path
-     */
-    static async getPythonPath(workspaceFolder?: vscode.WorkspaceFolder): Promise<string> {
-        // Check cache first (with timeout)
-        const now = Date.now();
-        if (this.cachedInterpreter && (now - this.lastCacheTime) < this.CACHE_DURATION) {
-            return this.cachedInterpreter;
-        }
+interface Resolution {
+    path: string;
+    source: string;
+    probe: Probe;
+}
 
-        let pythonPath: string | null = null;
+const CACHE_MS = 30_000;
+const NOTIFY_COOLDOWN_MS = 5 * 60_000;
 
-        // Method 0: mpyWorkbench.pythonPath override (user explicitly set; use it first)
-        try {
-            const mpyOverride = this.getMpyWorkbenchPythonPath(workspaceFolder);
-            if (mpyOverride) {
-                const validation = await this.validatePythonPath(mpyOverride);
-                if (validation.valid) {
-                    this.cacheResult(mpyOverride);
-                    return mpyOverride;
-                }
-                if (validation.missingMpremote) {
-                    this.showMpremoteInstallationNotification(mpyOverride);
-                    this.cacheResult(mpyOverride);
-                    return mpyOverride; // respect user's choice
-                }
-                // Python path invalid (e.g. not found); fall through to other methods
-            }
-        } catch (error) {
-            log.warn('Failed to use mpyWorkbench.pythonPath:', error);
-        }
+let cached: { at: number; value: Resolution } | undefined;
+let lastNotification = 0;
 
-        try {
-            // Method 1: Try to get from Python extension API
-            pythonPath = await this.getPythonFromExtensionAPI(workspaceFolder);
-            if (pythonPath) {
-                const validation = await this.validatePythonPath(pythonPath);
-                if (validation.valid) {
-                    this.cacheResult(pythonPath);
-                    return pythonPath;
-                } else if (validation.missingMpremote) {
-                    // Show mpremote installation notification
-                    this.showMpremoteInstallationNotification(pythonPath);
-                }
-            }
-        } catch (error) {
-            log.debug('Failed to get Python from extension API:', error);
-        }
-
-        try {
-            // Method 2: Try to get from VS Code configuration
-            pythonPath = this.getPythonFromConfiguration(workspaceFolder);
-            if (pythonPath) {
-                const validation = await this.validatePythonPath(pythonPath);
-                if (validation.valid) {
-                    this.cacheResult(pythonPath);
-                    return pythonPath;
-                } else if (validation.missingMpremote) {
-                    // Show mpremote installation notification
-                    this.showMpremoteInstallationNotification(pythonPath);
-                }
-            }
-        } catch (error) {
-            log.debug('Failed to get Python from configuration:', error);
-        }
-
-        // Method 3: Try fallback options
-        const fallbacks = this.getFallbackPythonPaths();
-        for (const fallback of fallbacks) {
-            try {
-                const validation = await this.validatePythonPath(fallback);
-                if (validation.valid) {
-                    this.cacheResult(fallback);
-                    return fallback;
-                } else if (validation.missingMpremote) {
-                    // Show mpremote installation notification for the first valid Python we find
-                    this.showMpremoteInstallationNotification(fallback);
-                    // Continue looking for a working Python with mpremote
-                }
-            } catch (error) {
-                // Continue to next fallback
-            }
-        }
-
-        // If all else fails, return python3 as last resort
-        const lastResort = 'python3';
-        this.cacheResult(lastResort);
-        return lastResort;
+async function probe(pythonPath: string): Promise<Probe> {
+    let executable: string;
+    try {
+        const { stdout } = await execFileAsync(pythonPath, ['-c', 'import sys; print(sys.executable)'], { timeout: 5000 });
+        executable = String(stdout).trim() || pythonPath;
+    } catch {
+        return { runs: false };
     }
-
-    /**
-     * Try to get Python interpreter from the Python extension API
-     */
-    private static async getPythonFromExtensionAPI(workspaceFolder?: vscode.WorkspaceFolder): Promise<string | null> {
-        try {
-            const pythonExtension = vscode.extensions.getExtension('ms-python.python');
-            if (!pythonExtension) {
-                return null;
-            }
-
-            // Ensure the extension is activated
-            if (!pythonExtension.isActive) {
-                await pythonExtension.activate();
-            }
-
-            const pythonApi = pythonExtension.exports;
-            if (!pythonApi) {
-                return null;
-            }
-
-            // Try different API methods based on Python extension version
-            if (pythonApi.settings && pythonApi.settings.getExecutionDetails) {
-                // Newer Python extension API
-                const uri = workspaceFolder?.uri;
-                const executionDetails = pythonApi.settings.getExecutionDetails(uri);
-                if (executionDetails && executionDetails.execCommand && executionDetails.execCommand.length > 0) {
-                    return executionDetails.execCommand[0];
-                }
-            }
-
-            if (pythonApi.getActiveInterpreter) {
-                // Older Python extension API
-                const interpreter = await pythonApi.getActiveInterpreter(workspaceFolder?.uri);
-                if (interpreter && interpreter.path) {
-                    return interpreter.path;
-                }
-            }
-
-            return null;
-        } catch (error) {
-            log.debug('Error accessing Python extension API:', error);
-            return null;
-        }
+    try {
+        // The extension always runs `<python> -m mpremote`, so check exactly that.
+        const { stdout, stderr } = await execFileAsync(pythonPath, ['-m', 'mpremote', '--version'], { timeout: 10000 });
+        const version = parseMpremoteVersion(`${stdout} ${stderr}`);
+        return { runs: true, executable, mpremoteVersion: version ? version.join('.') : 'unknown' };
+    } catch {
+        return { runs: true, executable };
     }
+}
 
-    /**
-     * Get only the mpyWorkbench.pythonPath override (used to prioritize user's explicit choice).
-     */
-    private static getMpyWorkbenchPythonPath(workspaceFolder?: vscode.WorkspaceFolder): string | null {
-        const mpyConfig = vscode.workspace.getConfiguration('mpyWorkbench', workspaceFolder?.uri);
-        const mpyPythonPath = mpyConfig.get<string>('pythonPath');
-        if (mpyPythonPath && mpyPythonPath.trim()) {
-            return mpyPythonPath.trim();
-        }
-        return null;
+async function pythonFromExtension(workspaceFolder?: vscode.WorkspaceFolder): Promise<string | undefined> {
+    try {
+        const ext = vscode.extensions.getExtension('ms-python.python');
+        if (!ext) return undefined;
+        if (!ext.isActive) await ext.activate();
+        const api: any = ext.exports;
+        const details = api?.settings?.getExecutionDetails?.(workspaceFolder?.uri);
+        if (details?.execCommand?.length) return details.execCommand[0];
+        const interpreter = await api?.getActiveInterpreter?.(workspaceFolder?.uri);
+        return interpreter?.path;
+    } catch (error) {
+        log.debug('Could not read the interpreter from the Python extension:', error);
+        return undefined;
     }
+}
 
-    /**
-     * Get Python interpreter from VS Code configuration
-     */
-    private static getPythonFromConfiguration(workspaceFolder?: vscode.WorkspaceFolder): string | null {
-        // First check MPY Workbench specific override
-        const mpyPythonPath = this.getMpyWorkbenchPythonPath(workspaceFolder);
-        if (mpyPythonPath) {
-            return mpyPythonPath;
-        }
-
-        // Then check Python extension configuration
-        const config = vscode.workspace.getConfiguration('python', workspaceFolder?.uri);
-        
-        // Try different configuration keys
-        const configKeys = [
-            'defaultInterpreterPath',
-            'pythonPath', // Deprecated but still used
-        ];
-
-        for (const key of configKeys) {
-            // In an untrusted workspace, ignore values coming from the workspace
-            // (.vscode/settings.json): they would let a cloned repo choose which
-            // executable this extension runs.
-            let pythonPath: string | undefined;
-            if (vscode.workspace.isTrusted) {
-                pythonPath = config.get<string>(key);
-            } else {
-                const info = config.inspect<string>(key);
-                pythonPath = info?.globalValue ?? info?.defaultValue;
-            }
-            if (pythonPath && pythonPath.trim()) {
-                return pythonPath.trim();
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Get fallback Python paths to try
-     */
-    private static getFallbackPythonPaths(): string[] {
-        const isWindows = process.platform === 'win32';
-        
-        if (isWindows) {
-            return [
-                'python',
-                'python3',
-                'py', // Python launcher; defaults to the newest Python 3
-                path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python39', 'python.exe'),
-                path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python310', 'python.exe'),
-                path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python311', 'python.exe'),
-                path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python312', 'python.exe'),
-            ];
+/** python.* settings, ignoring workspace values in an untrusted workspace. */
+function pythonFromSettings(workspaceFolder?: vscode.WorkspaceFolder): string | undefined {
+    const config = vscode.workspace.getConfiguration('python', workspaceFolder?.uri);
+    for (const key of ['defaultInterpreterPath', 'pythonPath']) {
+        let value: string | undefined;
+        if (vscode.workspace.isTrusted) {
+            value = config.get<string>(key);
         } else {
-            return [
-                'python3',
-                'python',
-                '/usr/bin/python3',
-                '/usr/local/bin/python3',
-                '/opt/homebrew/bin/python3',
-                '/usr/bin/python',
-                '/usr/local/bin/python',
-            ];
+            const info = config.inspect<string>(key);
+            value = info?.globalValue ?? info?.defaultValue;
         }
+        // "python" is the Python extension's placeholder default, not a real choice
+        if (value && value.trim() && value.trim() !== 'python') return value.trim();
     }
+    return undefined;
+}
 
-    /**
-     * Validate that a Python path is valid and has the required modules
-     */
-    private static async validatePythonPath(pythonPath: string): Promise<{ valid: boolean; missingMpremote: boolean; error?: string }> {
-        try {
-            // Test if Python executable exists and can run
-            await execFileAsync(pythonPath, ['-c', 'import sys; print(sys.version)'], { timeout: 5000 });
-        } catch (error: any) {
-            return { valid: false, missingMpremote: false, error: error?.message || String(error) };
-        }
+function overrideSetting(workspaceFolder?: vscode.WorkspaceFolder): string | undefined {
+    const value = vscode.workspace.getConfiguration('mpyWorkbench', workspaceFolder?.uri).get<string>('pythonPath');
+    return value && value.trim() ? value.trim() : undefined;
+}
 
-        try {
-            // The extension always runs `<python> -m mpremote`, so check exactly that
-            // (not an `mpremote` executable on PATH, which may belong to another Python).
-            await execFileAsync(pythonPath, ['-m', 'mpremote', '--version'], { timeout: 10000 });
-            return { valid: true, missingMpremote: false };
-        } catch (error: any) {
-            const errorMessage = `${error?.stderr || ''} ${error?.message || String(error)}`;
-            if (/No module named ['"]?mpremote/i.test(errorMessage)) {
-                return { valid: false, missingMpremote: true, error: errorMessage };
-            }
-            return { valid: false, missingMpremote: false, error: errorMessage };
-        }
+async function candidates(workspaceFolder?: vscode.WorkspaceFolder): Promise<PythonCandidate[]> {
+    const list: PythonCandidate[] = [];
+    const fromExt = await pythonFromExtension(workspaceFolder);
+    if (fromExt) list.push({ path: fromExt, source: 'Python extension' });
+    const fromSettings = pythonFromSettings(workspaceFolder);
+    if (fromSettings) list.push({ path: fromSettings, source: 'python.defaultInterpreterPath' });
+    for (const p of fallbackPythonPaths()) {
+        list.push({ path: p, source: process.env.CONDA_PREFIX && p.startsWith(process.env.CONDA_PREFIX) ? 'active conda environment' : 'common location' });
     }
-
-    /**
-     * Show notification for missing mpremote
-     */
-    private static showMpremoteInstallationNotification(pythonPath: string): void {
-        // Check cooldown to avoid spamming notifications
-        const now = Date.now();
-        if (now - this.lastMpremoteNotification < this.NOTIFICATION_COOLDOWN) {
-            return; // Too soon since last notification
-        }
-        this.lastMpremoteNotification = now;
-
-        const isMac = process.platform === 'darwin';
-        const isLinux = process.platform === 'linux';
-        const pipArgs = ['-m', 'pip', 'install', 'mpremote'];
-        const installCommand = `${pythonPath} ${pipArgs.join(' ')}`;
-        const alternative = isMac
-            ? ' (or with Homebrew: brew install mpremote)'
-            : isLinux ? ' (or with apt: sudo apt install python3-mpremote)' : '';
-
-        const message = `MPY Workbench requires the 'mpremote' package to communicate with your MicroPython board.`;
-
-        vscode.window.showWarningMessage(message, 'Install mpremote', 'More information').then(selection => {
-            if (selection === 'Install mpremote') {
-                // Try to install mpremote automatically
-                vscode.window.withProgress({
-                    location: vscode.ProgressLocation.Notification,
-                    title: 'Installing mpremote...',
-                    cancellable: false
-                }, async (progress) => {
-                    try {
-                        progress.report({ increment: 0, message: 'Installing mpremote...' });
-
-                        // Run pip through the interpreter with an argument array (no shell).
-                        await new Promise<void>((resolve, reject) => {
-                            const installProcess = execFile(pythonPath, pipArgs, { timeout: 300000 });
-                            installProcess.on('close', (code: number | null) => {
-                                if (code === 0) {
-                                    progress.report({ increment: 100, message: 'Installation completed' });
-                                    vscode.window.showInformationMessage(
-                                        'mpremote was installed successfully. Restart VS Code for the changes to take effect.'
-                                    );
-                                    // Clear cache so it will re-validate on next use
-                                    this.clearCache();
-                                    resolve();
-                                } else {
-                                    reject(new Error(`Installation failed with code ${code}`));
-                                }
-                            });
-
-                            installProcess.on('error', (error: any) => {
-                                reject(error);
-                            });
-                        });
-                    } catch (error: any) {
-                        vscode.window.showErrorMessage(
-                            `Error installing mpremote: ${error.message}. Install manually with: ${installCommand}`
-                        );
-                    }
-                });
-            } else if (selection === 'More information') {
-                // Open the README or show more detailed instructions
-                const moreInfoMessage = `To install mpremote:
-
-1. Open a terminal
-2. Run: ${installCommand}${alternative}
-3. Restart VS Code
-
-Or visit: https://pypi.org/project/mpremote/`;
-
-                vscode.window.showInformationMessage(moreInfoMessage);
-            }
-        });
-    }
-
-    /**
-     * Cache the result for performance
-     */
-    private static cacheResult(pythonPath: string): void {
-        this.cachedInterpreter = pythonPath;
-        this.lastCacheTime = Date.now();
-    }
-
-    /**
-     * Clear the cache (useful when Python configuration changes)
-     */
-    static clearCache(): void {
-        this.cachedInterpreter = null;
-        this.lastCacheTime = 0;
-    }
-
-    /**
-     * Check mpremote availability and show notification if missing
-     * This can be called on extension activation to proactively notify users
-     */
-    static async checkMpremoteAvailability(): Promise<boolean> {
-        try {
-            const pythonPath = await this.getPythonPath();
-            const validation = await this.validatePythonPath(pythonPath);
-
-            if (!validation.valid && validation.missingMpremote) {
-                this.showMpremoteInstallationNotification(pythonPath);
-                return false;
-            }
-
-            return validation.valid;
-        } catch (error) {
-            log.warn('Error checking mpremote availability:', error);
-            return false;
-        }
-    }
+    return dedupeCandidates(list);
 }
 
 /**
- * Convenience function to get Python path
+ * Pick the interpreter used for every mpremote call:
+ * 1. mpyWorkbench.pythonPath, if it runs (the user's explicit choice is respected
+ *    even without mpremote, so the warning can tell them to install it there);
+ * 2. otherwise the first candidate that has mpremote;
+ * 3. otherwise the first candidate that runs (the warning then offers to install).
  */
+async function resolve(workspaceFolder?: vscode.WorkspaceFolder): Promise<Resolution> {
+    if (cached && Date.now() - cached.at < CACHE_MS) return cached.value;
+
+    let result: Resolution | undefined;
+    const override = overrideSetting(workspaceFolder);
+    if (override) {
+        const p = await probe(override);
+        if (p.runs) result = { path: override, source: 'MPY Workbench setting', probe: p };
+        else log.warn(`mpyWorkbench.pythonPath "${override}" does not run; looking for another Python`);
+    }
+
+    if (!result) {
+        let firstRunning: Resolution | undefined;
+        for (const c of await candidates(workspaceFolder)) {
+            const p = await probe(c.path);
+            if (!p.runs) continue;
+            if (p.mpremoteVersion) { result = { path: c.path, source: c.source, probe: p }; break; }
+            if (!firstRunning) firstRunning = { path: c.path, source: c.source, probe: p };
+        }
+        result = result ?? firstRunning ?? { path: process.platform === 'win32' ? 'python' : 'python3', source: 'common location', probe: { runs: false } };
+    }
+
+    log.info(`Using Python ${result.probe.executable ?? result.path} (${result.source}); mpremote ${result.probe.mpremoteVersion ?? 'NOT installed'}`);
+    cached = { at: Date.now(), value: result };
+    return result;
+}
+
 export async function getPythonPath(workspaceFolder?: vscode.WorkspaceFolder): Promise<string> {
-    return PythonInterpreterManager.getPythonPath(workspaceFolder);
+    return (await resolve(workspaceFolder)).path;
 }
 
-/**
- * Clear the Python interpreter cache
- */
+/** Python MPY Workbench uses and its mpremote version, for the welcome page. */
+export async function describePython(workspaceFolder?: vscode.WorkspaceFolder): Promise<{ path: string; mpremoteVersion?: string; runs: boolean }> {
+    const r = await resolve(workspaceFolder);
+    return { path: r.probe.executable ?? r.path, mpremoteVersion: r.probe.mpremoteVersion, runs: r.probe.runs };
+}
+
 export function clearPythonCache(): void {
-    PythonInterpreterManager.clearCache();
+    cached = undefined;
 }
 
 /**
- * Check mpremote availability and show notification if missing
+ * Check once that the chosen Python has a recent enough mpremote and show a
+ * single, actionable warning otherwise. Called on activation, after choosing a
+ * Python, and when an mpremote call reports the module missing.
  */
-export async function checkMpremoteAvailability(): Promise<boolean> {
-    return PythonInterpreterManager.checkMpremoteAvailability();
+export async function checkMpremoteAvailability(force = false): Promise<boolean> {
+    const r = await resolve(vscode.workspace.workspaceFolders?.[0]);
+    const shown = r.probe.executable ?? r.path;
+
+    if (!r.probe.runs) {
+        notify(force, `MPY Workbench could not find a working Python. Choose one that has mpremote installed.`, r.path, false);
+        return false;
+    }
+    if (!r.probe.mpremoteVersion) {
+        notify(force, `mpremote is not installed in the Python MPY Workbench uses: ${shown}`, r.path, true);
+        return false;
+    }
+    const parsed = parseMpremoteVersion(r.probe.mpremoteVersion);
+    if (parsed && !isVersionAtLeast(parsed, MPREMOTE_MIN_VERSION)) {
+        notify(force, `mpremote ${r.probe.mpremoteVersion} in ${shown} is too old; MPY Workbench needs ${MPREMOTE_MIN_VERSION.join('.')} or newer.`, r.path, true, 'Update mpremote');
+        return false;
+    }
+    return true;
+}
+
+/** Called when an mpremote command fails because the module is missing. */
+export function reportMissingMpremote(output: string): void {
+    if (!isMissingMpremoteError(output)) return;
+    clearPythonCache();
+    void checkMpremoteAvailability();
+}
+
+function notify(force: boolean, message: string, pythonPath: string, canInstall: boolean, installLabel = 'Install mpremote'): void {
+    const now = Date.now();
+    if (!force && now - lastNotification < NOTIFY_COOLDOWN_MS) return;
+    lastNotification = now;
+    const buttons = canInstall ? [installLabel, 'Choose Python'] : ['Choose Python'];
+    void vscode.window.showWarningMessage(message, ...buttons).then(async choice => {
+        if (choice === installLabel) await installMpremote(pythonPath);
+        else if (choice === 'Choose Python') await choosePythonInterpreter();
+    });
+}
+
+async function installMpremote(pythonPath: string): Promise<void> {
+    const args = ['-m', 'pip', 'install', '-U', 'mpremote'];
+    const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `Installing mpremote into ${pythonPath}...` },
+        () => new Promise<{ ok: boolean; output: string }>(done => {
+            execFile(pythonPath, args, { timeout: 300_000 }, (err, stdout, stderr) => {
+                done({ ok: !err, output: `${stdout ?? ''}\n${stderr ?? ''}` });
+            });
+        })
+    );
+    if (result.ok) {
+        clearPythonCache();
+        vscode.window.showInformationMessage(`mpremote installed in ${pythonPath}.`);
+        return;
+    }
+    log.error(`pip install mpremote failed for ${pythonPath}:\n${result.output}`);
+    let message: string;
+    if (isExternallyManagedError(result.output)) {
+        message = `${pythonPath} is managed by Homebrew or the operating system and does not allow pip installs. ` +
+            `Choose a Python you manage (conda, pyenv or a virtual environment) and install mpremote there.`;
+    } else {
+        const lastLine = result.output.trim().split(/\r?\n/).filter(Boolean).pop() ?? 'unknown error';
+        message = `Installing mpremote into ${pythonPath} failed: ${lastLine}`;
+    }
+    const choice = await vscode.window.showErrorMessage(message, 'Choose Python', 'Show Log');
+    if (choice === 'Choose Python') await choosePythonInterpreter();
+    else if (choice === 'Show Log') log.show();
+}
+
+/** Quick pick of the Pythons found on this machine, marking which have mpremote. Saves mpyWorkbench.pythonPath. */
+export async function choosePythonInterpreter(): Promise<void> {
+    const ws = vscode.workspace.workspaceFolders?.[0];
+    type Item = vscode.QuickPickItem & { pythonPath?: string; browse?: boolean };
+    const items = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Looking for Python interpreters...' },
+        async () => {
+            const found: Item[] = [];
+            const seen = new Set<string>();
+            for (const c of await candidates(ws)) {
+                const p = await probe(c.path);
+                if (!p.runs || !p.executable || seen.has(p.executable)) continue;
+                seen.add(p.executable);
+                found.push({
+                    label: `${p.mpremoteVersion ? '$(check)' : '$(circle-slash)'} ${p.executable}`,
+                    description: p.mpremoteVersion ? `mpremote ${p.mpremoteVersion}` : 'mpremote not installed',
+                    detail: c.source,
+                    pythonPath: p.executable
+                });
+            }
+            // Pythons with mpremote first
+            found.sort((a, b) => Number(b.label.startsWith('$(check)')) - Number(a.label.startsWith('$(check)')));
+            return found;
+        }
+    );
+    items.push({ label: '$(folder-opened) Browse...', browse: true });
+
+    const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Python interpreter for MPY Workbench (it needs mpremote)' });
+    if (!pick) return;
+    let chosen = pick.pythonPath;
+    if (pick.browse) {
+        const uris = await vscode.window.showOpenDialog({ canSelectMany: false, openLabel: 'Use this Python' });
+        chosen = uris?.[0]?.fsPath;
+    }
+    if (!chosen) return;
+    await vscode.workspace.getConfiguration('mpyWorkbench').update('pythonPath', chosen, vscode.ConfigurationTarget.Global);
+    clearPythonCache();
+    if (await checkMpremoteAvailability(true)) {
+        vscode.window.showInformationMessage(`MPY Workbench now uses ${chosen}.`);
+    }
 }

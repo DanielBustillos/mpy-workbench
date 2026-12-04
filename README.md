@@ -15,7 +15,7 @@
 
 - 📂 Remote file explorer for the device (open, download, upload, rename, delete)
 - 🔄 Two-way sync: compare local files with the device and sync changed files
-- 📝 Create a new file in the Files view and upload it to the board on first save
+- 📝 Create a new file in the Board Files view and upload it to the board on first save
 - 💻 Integrated MicroPython REPL terminal
 - ⏯️ Send commands to the board (stop, soft reset, etc.)
 
@@ -39,6 +39,10 @@ While a serial port is selected (Thonny-style, disable with `mpyWorkbench.thonny
 
 - `F5` — run the active Python file on the board
 - `Ctrl+F2` (`Cmd+F2` on macOS) — stop the running program
+
+## Changes saved while the board is busy
+
+If auto-sync on save cannot upload a file (for example because a program started with **Run file** holds the serial port), the change is not lost: the file is marked as pending and a **MPY: N pending** item appears in the status bar. Pending files are uploaded automatically before the next **Run file** and after **Stop**, or right away with `MPY Workbench: Upload Pending Files` (or by clicking the status bar item).
 
 ## Port busy while a program runs
 

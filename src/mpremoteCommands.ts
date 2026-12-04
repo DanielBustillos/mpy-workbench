@@ -1,14 +1,14 @@
 import * as vscode from "vscode";
-import { execFile } from "node:child_process";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import * as mp from "./mpremote";
-import { getMpremoteExecOptions } from "./mpremote";
 import { getPythonPath } from "./pythonInterpreter";
 import { buildCommandLine, detectShellKind } from "./shellQuote";
 import { log } from "./logger";
 import { resolveSyncRoot, syncRelative } from "./syncRoot";
+import { BoardFileInfo, buildBoardRunCode, decideRun } from "./boardRun";
+import { createHash } from "node:crypto";
 
 /** Configured serial port without the optional `serial://` prefix, or undefined for "auto". */
 function getConfiguredDevice(): string | undefined {
@@ -54,18 +54,12 @@ async function writeRawToSerialPort(port: string, data: Buffer): Promise<void> {
   }
 }
 
-/** Converts a local relative path (e.g. "sub/test1.py") to a Python import name (e.g. "sub.test1"). */
-function localRelToImportName(rel: string): string {
-  const normalized = rel.replace(/\\/g, "/");
-  const withoutPy = normalized.replace(/\.py$/i, "");
-  return withoutPy.replace(/\//g, ".");
-}
-
 // Disconnect the ESP32 REPL terminal but leave it open
 export async function disconnectReplTerminal() {
   if (replTerminal) {
     try {
       // For mpremote, send Ctrl-X to exit cleanly
+      log.info("Disconnecting the REPL (Ctrl-X) to free the serial port");
       replTerminal.sendText("\x18", false); // Ctrl-X
       await new Promise(r => setTimeout(r, 200));
     } catch {}
@@ -78,6 +72,7 @@ export async function restartReplInExistingTerminal() {
     // After Ctrl-X mpremote exits but the terminal's shell stays, so the same
     // terminal is reused; a closed terminal is replaced by a new one.
     if (vscode.window.terminals.some(t => t === replTerminal)) {
+      log.info("Reconnecting the REPL in its terminal");
       replTerminal.sendText(await buildReplCommand(), true);
       replTerminal.show(true);
     } else {
@@ -87,65 +82,6 @@ export async function restartReplInExistingTerminal() {
   } catch (err) {
     log.warn("restartReplInExistingTerminal failed:", err);
   }
-}
-
-const MPREMOTE_MIN_VERSION = [1, 26, 0] as const;
-
-function parseMpremoteVersion(output: string): [number, number, number] | null {
-  const match = output.match(/(\d+)\.(\d+)\.(\d+)/);
-  if (!match) return null;
-  return [parseInt(match[1], 10), parseInt(match[2], 10), parseInt(match[3], 10)];
-}
-
-function isVersionAtLeast(parsed: [number, number, number], min: readonly [number, number, number]): boolean {
-  if (parsed[0] !== min[0]) return parsed[0] > min[0];
-  if (parsed[1] !== min[1]) return parsed[1] > min[1];
-  return parsed[2] >= min[2];
-}
-
-async function openReadmeForUpdate(): Promise<void> {
-  const uris = await vscode.workspace.findFiles('README.md', null, 1);
-  if (uris.length > 0) {
-    const doc = await vscode.workspace.openTextDocument(uris[0]);
-    await vscode.window.showTextDocument(doc, { preview: false });
-  } else {
-    await vscode.env.openExternal(vscode.Uri.parse('https://github.com/DanielBustillos/mpy-workbench#readme'));
-  }
-}
-
-export async function checkMpremoteAvailability(): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const ws = vscode.workspace.workspaceFolders?.[0];
-    getPythonPath(ws).then((pythonPath) => {
-      const opts = getMpremoteExecOptions();
-      execFile(pythonPath, ["-m", "mpremote", "--version"], opts, (err: any, stdout: string, stderr: string) => {
-        if (err) {
-          vscode.window.showWarningMessage('mpremote was not found in the active Python interpreter. Install it with: python -m pip install mpremote');
-          reject(err);
-          return;
-        }
-        const output = String(stdout || '').trim() + String(stderr || '').trim();
-        const parsed = parseMpremoteVersion(output);
-        if (parsed && !isVersionAtLeast(parsed, MPREMOTE_MIN_VERSION)) {
-          const versionStr = parsed.join('.');
-          vscode.window.showWarningMessage(
-            `mpremote ${versionStr} detected. This extension requires mpremote >= 1.26 for Upload/Download/Check for differences.`,
-            'How to update'
-          ).then((choice) => {
-            if (choice === 'How to update') {
-              openReadmeForUpdate();
-            }
-          });
-        }
-        resolve();
-      });
-    }).catch((err) => {
-      if (err) {
-        vscode.window.showWarningMessage('Could not resolve the active Python interpreter to check mpremote.');
-        reject(err);
-      }
-    });
-  });
 }
 
 export async function serialSendCtrlC(): Promise<void> {
@@ -160,7 +96,9 @@ export async function serialSendCtrlC(): Promise<void> {
 }
 
 export async function stop(): Promise<void> {
-  await autoStopIfEnabled();
+  // Always free the port held by "Run file" first: on Windows the port is exclusive
+  // and there is no direct serial write, so the interrupt below needs it.
+  await abortRunFileTerminal();
   // Use the robust interrupt and reset function
   try {
     await robustInterruptAndReset();
@@ -170,8 +108,12 @@ export async function stop(): Promise<void> {
   }
 }
 
+/**
+ * Soft reset (Ctrl-C, Ctrl-D). A reset replaces whatever is running, so the program
+ * started by "Run file" is stopped first instead of failing on a busy port.
+ */
 export async function softReset(): Promise<void> {
-  await autoStopIfEnabled();
+  await abortRunFileTerminal();
   // If REPL terminal is open, prefer sending through it to avoid port conflicts
   if (isReplOpen()) {
     try {
@@ -181,30 +123,42 @@ export async function softReset(): Promise<void> {
       term.sendText("\x02", false); // Ctrl-B (friendly REPL)
       await new Promise(r => setTimeout(r, 80));
       term.sendText("\x04", false); // Ctrl-D (soft reset)
-      vscode.window.showInformationMessage("Board: Soft reset sent via ESP32 REPL");
+      boardNotice("Board: soft reset (via REPL)");
       return;
     } catch {
-      // fall back to mpremote below
+      // fall back to the serial port below
     }
   }
-
-  // Use mpremote connect with explicit port
-  const device = getConfiguredDevice() ?? "auto";
-  const pythonPath = await getPythonPath(vscode.workspace.workspaceFolders?.[0]);
-  const opts = getMpremoteExecOptions();
-  await new Promise<void>((resolve) => {
-    execFile(pythonPath, ["-m", "mpremote", "connect", device, "reset"], opts, (error: any, stdout: any, stderr: any) => {
-      if (error) {
-        vscode.window.showErrorMessage(`Board: Soft reset failed: ${stderr || error.message}`);
-      } else {
-        vscode.window.showInformationMessage(`Board: Soft reset sent via mpremote (${device})`);
-      }
-      resolve();
-    });
-  });
+  const devicePort = getConfiguredDevice();
+  if (!devicePort) {
+    vscode.window.showErrorMessage("Soft reset: select a specific serial port first (not 'auto').");
+    return;
+  }
+  try {
+    await sendInterrupt(devicePort, false);
+    await sendSoftReset(devicePort);
+    boardNotice(`Board: soft reset (${devicePort})`);
+  } catch (error: any) {
+    // sendSoftReset already showed the error
+    log.error(`softReset failed: ${error?.message ?? error}`);
+  }
 }
 
-export async function runActiveFile(): Promise<void> {
+/** Short confirmation in the status bar (and the log) instead of a pop-up per step. */
+function boardNotice(message: string): void {
+  log.info(message);
+  vscode.window.setStatusBarMessage(message, 4000);
+}
+
+/** Called after "Run file" uploaded the file, so the views can catch up. */
+export type RunFileHooks = { onUploaded?: (devicePath: string) => void };
+
+/**
+ * Runs the active file's copy on the board; it never runs the local file.
+ * If the file is not on the board, or the board copy differs from the saved local
+ * file, it asks before uploading.
+ */
+export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
   const ed = vscode.window.activeTextEditor;
   if (!ed) { vscode.window.showErrorMessage("No active editor"); return; }
   await ed.document.save();
@@ -216,9 +170,20 @@ export async function runActiveFile(): Promise<void> {
   }
 
   const filePath = ed.document.uri.fsPath;
+  const ws = vscode.workspace.workspaceFolders?.[0];
+  const rel = ws ? syncRelative(getSyncRoot(ws), filePath) : undefined;
+  if (!ws || !rel) {
+    vscode.window.showErrorMessage(
+      `Run file: ${path.basename(filePath)} is not in the project folder synced to the board (mpyWorkbench.localRoot), so it has no place on the board.`
+    );
+    return;
+  }
+  const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
+  const devicePath = toDevicePath(rel, rootPath);
 
-  // Optionally stop a program started by a previous "Run file"
-  await autoStopIfEnabled();
+  // Stop the program started by a previous "Run file" (always, not only with
+  // autoStopBeforeBoardAction): running a file replaces the running program.
+  await abortRunFileTerminal();
 
   // If the REPL terminal is open, close it before executing
   if (isReplOpen()) {
@@ -227,35 +192,41 @@ export async function runActiveFile(): Promise<void> {
     await new Promise(r => setTimeout(r, 400));
   }
 
-  let cmd: string;
-  const ws = vscode.workspace.workspaceFolders?.[0];
-  if (!ws) {
-    cmd = await buildMpremoteTerminalCommand(["connect", device, "run", filePath]);
-  } else {
-    const rel = syncRelative(getSyncRoot(ws), filePath);
-    if (!rel) {
-      cmd = await buildMpremoteTerminalCommand(["connect", device, "run", filePath]);
-    } else {
-      const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
-      const devicePath = toDevicePath(rel, rootPath);
-      let onBoard = false;
+  let info: BoardFileInfo;
+  try {
+    info = await mp.boardFileInfo(devicePath);
+  } catch (err: any) {
+    log.error(`Run file: could not check ${devicePath} on the board:`, err);
+    vscode.window.showErrorMessage(
+      `Run file: could not check ${rel} on the board (is a program still running? Stop it first): ${err?.message ?? String(err)}`
+    );
+    return;
+  }
+
+  const localSha = createHash("sha256").update(await fs.readFile(filePath)).digest("hex");
+  const decision = decideRun(info, localSha);
+  if (decision !== "run") {
+    const upload = "Upload and Run";
+    const options = decision === "differs" ? [upload, "Run Board Version"] : [upload];
+    const question = decision === "missing"
+      ? `${rel} is not on the board. Upload it and run it?`
+      : `${rel} on the board is different from your local file. Upload your version and run it?`;
+    const choice = await vscode.window.showWarningMessage(question, { modal: true }, ...options);
+    if (!choice) return;
+    if (choice === upload) {
       try {
-        onBoard = await mp.fileExists(devicePath);
-      } catch {
-        // Connection or serial error: fall back to run
-      }
-      if (onBoard) {
-        const moduleName = localRelToImportName(rel);
-        if (moduleName.includes("..")) {
-          cmd = await buildMpremoteTerminalCommand(["connect", device, "run", filePath]);
-        } else {
-          cmd = await buildMpremoteTerminalCommand(["connect", device, "exec", `import ${moduleName}`]);
-        }
-      } else {
-        cmd = await buildMpremoteTerminalCommand(["connect", device, "run", filePath]);
+        await mp.cpToDevice(filePath, devicePath);
+        log.info(`Run file: uploaded ${rel} to ${devicePath}`);
+        hooks.onUploaded?.(devicePath);
+      } catch (err: any) {
+        log.error(`Run file: upload of ${rel} failed:`, err);
+        vscode.window.showErrorMessage(`Run file: upload of ${rel} failed: ${err?.message ?? String(err)}`);
+        return;
       }
     }
   }
+
+  const cmd = await buildMpremoteTerminalCommand(["connect", device, "exec", buildBoardRunCode(devicePath, path.relative(ws.uri.fsPath, filePath).split(path.sep).join("/"))]);
 
   if (runFileTerminal) {
     const alive = vscode.window.terminals.some(t => t === runFileTerminal);
@@ -441,32 +412,17 @@ function resolveDevicePort(port?: string): string {
   return device;
 }
 
-async function warnIfUnhealthy(devicePort: string): Promise<void> {
-  try {
-    const health = await mp.healthCheck(devicePort);
-    if (!health.healthy) {
-      log.warn(`Device at ${devicePort} is not healthy, proceeding anyway`);
-      vscode.window.showWarningMessage(`Device at ${devicePort} may not be responding properly.`);
-    } else {
-      log.debug(`Device at ${devicePort} is healthy (response time: ${health.responseTime}ms)`);
-    }
-  } catch (error) {
-    log.warn(`Health check failed for ${devicePort}, proceeding:`, error);
-  }
-}
-
 /** Send Ctrl-C twice: direct serial write first, mpremote as fallback. Returns true on success. */
 async function sendInterrupt(devicePort: string, throwOnFailure: boolean): Promise<boolean> {
   try {
     await writeRawToSerialPort(devicePort, Buffer.from([0x03, 0x03]));
     log.debug(`Interrupt written directly to ${devicePort}`);
-    vscode.window.showInformationMessage(`Board: Interrupt sent to ${devicePort}`);
     return true;
   } catch (error) {
     log.debug(`Direct serial interrupt failed (${error}), trying mpremote`);
     try {
       await mp.runMpremote(["connect", devicePort, "exec", "--no-follow", "import sys; sys.stdin.write(b'\\x03\\x03')"]);
-      vscode.window.showInformationMessage(`Board: Interrupt sent via mpremote to ${devicePort}`);
+      log.debug(`Interrupt sent via mpremote to ${devicePort}`);
       return true;
     } catch (error2) {
       const msg = `Board: Interrupt failed for ${devicePort}: direct write error: ${error}, mpremote error: ${error2}`;
@@ -478,17 +434,17 @@ async function sendInterrupt(devicePort: string, throwOnFailure: boolean): Promi
   }
 }
 
-/** Send Ctrl-D (soft reset): direct serial write first, `mpremote reset` as fallback. */
+/** Send Ctrl-D (soft reset): direct serial write first, `mpremote soft-reset` as fallback. */
 async function sendSoftReset(devicePort: string): Promise<void> {
   try {
     await writeRawToSerialPort(devicePort, Buffer.from([0x04]));
     log.debug(`Soft reset written directly to ${devicePort}`);
-    vscode.window.showInformationMessage(`Board: Soft reset sent to ${devicePort}`);
   } catch (error) {
-    log.debug(`Direct serial reset failed (${error}), trying mpremote reset`);
+    log.debug(`Direct serial reset failed (${error}), trying mpremote soft-reset`);
     try {
-      await mp.runMpremote(["connect", devicePort, "reset"]);
-      vscode.window.showInformationMessage(`Board: Soft reset sent via mpremote to ${devicePort}`);
+      // `mpremote reset` is a hard reset (machine.reset()); soft-reset is Ctrl-D
+      await mp.runMpremote(["connect", devicePort, "soft-reset"]);
+      log.debug(`Soft reset sent via mpremote to ${devicePort}`);
     } catch (error2) {
       const msg = `Board: Soft reset failed for ${devicePort}: direct write error: ${error}, mpremote error: ${error2}`;
       log.error(msg);
@@ -498,16 +454,18 @@ async function sendSoftReset(devicePort: string): Promise<void> {
   }
 }
 
+// No health check first: it opened the port with mpremote, which fails while a
+// program holds it, and showed "may not be responding properly" on every Stop.
 export async function robustInterrupt(port?: string): Promise<void> {
   const devicePort = resolveDevicePort(port);
-  await warnIfUnhealthy(devicePort);
   await sendInterrupt(devicePort, true);
+  boardNotice(`Board: interrupt sent (${devicePort})`);
 }
 
 export async function robustInterruptAndReset(port?: string): Promise<void> {
   const devicePort = resolveDevicePort(port);
-  await warnIfUnhealthy(devicePort);
   // Continue to the reset even if the interrupt fails.
   await sendInterrupt(devicePort, false);
   await sendSoftReset(devicePort);
+  boardNotice(`Board: stopped (${devicePort})`);
 }

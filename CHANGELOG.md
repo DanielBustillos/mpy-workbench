@@ -1,5 +1,32 @@
 # Cambios
 
+## [0.3.6] - 2026-12-04
+### Corregido
+- **Elección del intérprete de Python**: la extensión podía usar un Python sin mpremote (por ejemplo, el de Homebrew) aunque hubiera otro con mpremote. Ahora prefiere uno que tenga mpremote y también busca en miniconda, anaconda, miniforge, pyenv y el entorno conda activo.
+- **Aviso de mpremote**: salía dos veces y no decía qué Python se estaba usando. Ahora sale una sola vez, muestra la ruta del intérprete y ofrece los botones "Install mpremote" y "Choose Python".
+- **Instalar mpremote**: si pip falla, se muestra el motivo real. Con un Python de Homebrew o del sistema (que no permiten `pip install`), se explica y se sugiere elegir otro.
+- **Operaciones con el REPL abierto**: después de "Open REPL" desde Board Actions, la siguiente operación con la placa (subir, sincronizar…) fallaba con "failed to access … (it may be in use by another program)" porque no cerraba el REPL antes. Ahora siempre lo desconecta y lo vuelve a conectar en la misma terminal, y el log lo registra.
+- **Run file corre siempre la copia de la placa**: comprobaba si el archivo estaba en la placa con `mpremote fs stat`, que no existe y siempre "funciona", así que intentaba `import` de archivos que no estaban (`ImportError`). Ahora lo comprueba de verdad. Si el archivo no está en la placa, o la copia de la placa es distinta de la local, pregunta antes de subirlo; nunca ejecuta el archivo local directamente. El archivo se ejecuta como `__main__` (ya no con `import`), así que los bloques `if __name__ == "__main__":` corren, un archivo llamado como un módulo del firmware (p. ej. `random.py`) ya no carga ese módulo, y nombres como `prueba-1.py` también funcionan. Los tracebacks siguen nombrando el archivo.
+- **Run file con un programa corriendo**: fallaba porque el programa anterior ocupaba el puerto. Ahora, como en Thonny, detiene primero el programa lanzado con el "Run file" anterior y luego corre el nuevo.
+- **Soft Reset con un programa corriendo**: fallaba con "failed to access … in use by another program". Ahora detiene primero el programa de "Run file" y reinicia con Ctrl-C + Ctrl-D. El respaldo usaba `mpremote reset`, que en realidad es un reinicio completo (`machine.reset()`); ahora usa `mpremote soft-reset`. Sin puerto seleccionado ahora avisa en lugar de no hacer nada.
+- **Avisos de Stop, Soft Reset e Interrupt**: cada acción mostraba dos o tres avisos seguidos y, con un programa corriendo, Stop además decía "may not be responding properly" por una revisión previa que no podía abrir el puerto. Se quitó esa revisión y la confirmación sale una vez en la barra de estado; los errores siguen saliendo como aviso.
+- **Subir a subcarpetas**: se usaba `mpremote fs mkdir -p`, que no existe, y cada subida dejaba una advertencia en el log. Ahora las carpetas que falten se crean en una sola llamada.
+- **Proyecto sin inicializar**: "Upload all" y "Rebuild manifest" pedían correr otro comando y mostraban `**` literales. Ahora ofrecen inicializar el proyecto ahí mismo y continúan.
+- **Operaciones con la placa en fila**: cada operación vaciaba la fila de espera, así que varias corrían a la vez y peleaban por el puerto (por ejemplo "Save All" con auto-sync: unas subidas fallaban y quedaban pendientes). Ahora esperan su turno; una operación colgada solo detiene la fila 60 s.
+- **F5 con el archivo sin guardar y auto-sync**: guardar lanzaba una subida al mismo tiempo que Run file revisaba la placa. Ahora Run file guarda, sube y después corre, en orden.
+- **Stop en Windows**: no detenía un programa lanzado con "Run file" porque su terminal ocupaba el puerto (en Windows es exclusivo). Ahora Stop detiene primero esa terminal.
+- **Puerto al iniciar**: VS Code reescribía el ajuste global `mpyWorkbench.connect` en cada inicio y el atajo F5 quedaba activo un momento con el puerto anterior. Ahora solo lo cambia si guardaba un puerto y espera a que se escriba.
+
+### Añadido
+- **Guía "Get Started with MPY Workbench"**, con los pasos de la página de bienvenida de VS Code: instalar mpremote, conectar la placa, abrir la carpeta, inicializar, correr un archivo (F5 / ⌘F2), probar el REPL y manejar los archivos de la placa. Cada paso tiene su botón y se marca solo al cumplirse. VS Code la abre al instalar la extensión; después, con "MPY Workbench: Get Started".
+- La vista de la placa se llama ahora **"Board Files"** (antes "Files") y dice en qué estado está: "Reading files from …", "No files on the board." o, si no se puede leer la placa, que revises que esté conectada y que no haya un programa corriendo. Antes una placa vacía y una placa inaccesible se veían igual.
+- Los elementos de **Board Actions** muestran al pasar el mouse qué hacen y su atajo (F5, ⌘F2 / Ctrl+F2).
+- **Menú ☰ en Board Files y Local Files** con las opciones de su menú contextual que no tienen ya un ícono en el encabezado.
+- Board Actions y Sync Utilities ya no repiten sus acciones como íconos en el encabezado: están en la lista de cada sección. Las que actúan sobre un archivo usan el que esté seleccionado en la vista.
+- Los comandos ahora usan la categoría "MPY Workbench": en la paleta siguen apareciendo como "MPY Workbench: …", pero en los menús se ven con su nombre corto ("Rename File/Folder" en lugar de "MPY Workbench: Rename File/Folder").
+- Comando **"MPY Workbench: Select Python Interpreter"**: lista los Python encontrados, marca cuáles tienen mpremote y guarda la elección en `mpyWorkbench.pythonPath`.
+- **Cambios pendientes de subir (#26)**: si el auto-sync al guardar no puede subir un archivo (por ejemplo, porque un programa lanzado con "Run file" ocupa el puerto), el archivo queda marcado como pendiente en lugar de perderse. La barra de estado muestra "MPY: N pending". Los pendientes se suben solos antes del siguiente "Run file" y después de "Stop", o al momento con el comando "Upload Pending Files" (o haciendo clic en la barra de estado). La lista se conserva al recargar VS Code.
+
 ## [0.3.5] - 2026-11-22
 ### Corregido
 - **REPL en Windows (#36)**: "Open REPL" fallaba casi siempre. El REPL ahora corre dentro de una terminal con shell (igual que "Run file"), así que el comando y los errores quedan visibles y la terminal no se cierra si mpremote termina. Se quitaron el Ctrl-C/Ctrl-B que se enviaban a ciegas a los 500 ms: si llegaban antes de que mpremote conectara, lo abortaban con `KeyboardInterrupt`. Basado en el PR #37 de @kai-morich, aplicado a todos los sistemas.
