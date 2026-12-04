@@ -1,6 +1,6 @@
 # Cambios
 
-## [Sin publicar]
+## [0.4.1] - 2026-12-04
 ### Añadido
 - **Petición de reseña, una sola vez**: después de 10 subidas exitosas y al menos 3 días de uso, justo después de una subida que funcionó, un aviso pregunta si te está sirviendo y ofrece **Leave a Review** (abre la página de reseñas del Marketplace), **Later** (vuelve a preguntar una sola vez, 2 semanas después) o **Don't Ask Again**. Una ráfaga de subidas (Upload all, Save All) cuenta como una. Nunca sale mientras corre un programa, en modo desarrollo, ni en editores que no son VS Code (Cursor, VSCodium). Se guarda por usuario, no por proyecto.
 
