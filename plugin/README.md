@@ -15,6 +15,16 @@ In Claude Code:
 /plugin install mpy-workbench@mpy-workbench
 ```
 
+Or only the board tools, in one line (needs [uv](https://docs.astral.sh/uv/getting-started/installation/)):
+
+```bash
+claude mcp add mpy-workbench -- uvx mpy-workbench mcp
+```
+
+In **Claude Desktop** (the chat app, not Claude Code): download `mpy-workbench-<version>.mcpb` from the newest
+`plugin-v…` release on the [Releases page](https://github.com/DanielBustillos/mpy-workbench/releases), open it, pick
+your project folder and click **Install**. Then ask Claude, for example, "blink the LED on my ESP32".
+
 ## What Claude can do
 
 | Tool | What it does |

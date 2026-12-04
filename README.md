@@ -49,7 +49,7 @@ The same board tools come as a **Claude Code plugin**: Claude writes the code, r
 /plugin install mpy-workbench@mpy-workbench
 ```
 
-See the [plugin's README](https://github.com/DanielBustillos/mpy-workbench/tree/main/plugin) for what it can do.
+In Claude Desktop (the chat app) install it in one click with the `.mcpb` file from the [Releases page](https://github.com/DanielBustillos/mpy-workbench/releases). See the [plugin's README](https://github.com/DanielBustillos/mpy-workbench/tree/main/plugin) for what it can do.
 
 ## Learn more
 
