@@ -1,5 +1,9 @@
 # Cambios
 
+## [0.3.8] - 2026-12-04
+### Cambiado
+- **README nuevo**: más claro y atractivo, con una guía de inicio en 4 pasos, tablas de atajos, del indicador de auto-sync, de ajustes y de problemas comunes, y las opciones avanzadas en secciones plegables. Los nombres de botones y comandos ahora coinciden con los de la extensión.
+
 ## [0.3.7] - 2026-12-04
 ### Añadido
 - **Indicador de auto-sync (#41)**: la barra de estado muestra dos puntos junto a "MPY: AutoSync ON" que dicen si el último guardado llegó a la placa. Los dos huecos: todavía no se ha subido nada en esta sesión. Los dos llenos en amarillo: subiendo. Uno lleno: la subida funcionó, y el punto lleno cambia de lado en cada subida, así que cada Ctrl+S que llega a la placa se nota. Los dos llenos con fondo rojo: la subida falló (el archivo queda pendiente, como antes). Al pasar el mouse se ve qué archivo se subió y a qué hora, o el error. Con "Save All" espera a que terminen todas las subidas. Subir los archivos pendientes también actualiza el indicador.
