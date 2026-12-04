@@ -4,18 +4,15 @@ Everything the extension does, in detail. For a quick start, see the [README](..
 
 ## Features
 
-### Run and stop like Thonny
+### Run file and Stop
 
-| Shortcut | Action |
-|---|---|
-| `F5` | Run the active Python file on the board |
-| `Cmd+F2` (macOS) / `Ctrl+F2` | Stop the running program |
+- **▶ Run file** (green, at the top of the editor) runs the active Python file on the board. **■ Stop** takes its place while the program runs. Both are also in the board menu in the status bar.
 
 - If the board copy is missing or differs from your local file, it asks first: **Upload and Run** or **Run Board Version**.
 - `if __name__ == "__main__":` blocks run, and tracebacks name your file.
 - Starting a new run stops the previous one automatically.
 - **Saving restarts a running program**: while a program started with Run file is running, saving (with auto-sync on) stops it, uploads what changed and runs it again, about half a second from Ctrl+S to the new version running. When the program has ended or you stopped it, saving only uploads.
-- Shortcuts are active while a serial port is selected. Turn them off with `mpyWorkbench.thonnyShortcuts`.
+- Keyboard shortcuts, if you want them: `F5` runs and `Cmd+F2` / `Ctrl+F2` stops, while a serial port is selected. Turn them off with `mpyWorkbench.thonnyShortcuts`.
 
 ### Auto-sync on save, with a live indicator
 

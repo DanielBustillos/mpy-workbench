@@ -1,5 +1,9 @@
 # Cambios
 
+## [Sin publicar]
+### Cambiado
+- La ficha del Marketplace, el README, la guía y el recorrido de inicio hablan de **▶ Run file** y **■ Stop** (los botones de arriba del editor) en lugar de F5 y Cmd+F2; los atajos quedan mencionados como opción.
+
 ## [0.4.2] - 2026-12-04
 ### Cambiado
 - **Botones de la placa arriba del editor**: con un puerto elegido, los archivos Python tienen en la barra de título del editor Run file (▶ verde, para no confundirlo con el ▶ de la extensión de Python, que corre el archivo en la computadora), Open REPL, Soft Reset e Interrupt, los mismos de Board Actions. Mientras corre un programa, ▶ cambia a ■ rojo (Stop).

@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="https://github.com/DanielBustillos/mpy-workbench/blob/main/assets/run-file.gif?raw=true" alt="Press F5 to run the current file on the board" width="820">
+  <img src="https://github.com/DanielBustillos/mpy-workbench/blob/main/assets/run-file.gif?raw=true" alt="Run file runs the current file on the board" width="820">
 </p>
 
 ## Why MPY Workbench?
@@ -28,14 +28,14 @@ Your project and the board stay as one folder. You work locally, and the board f
 - **🔄 Save is all it takes.** With auto-sync on, `Ctrl+S` puts the file on the board. A running program restarts with the new version in about half a second.
 - **📂 See what's on the board.** The **Files** view marks each file: ✓ same, ↑ not uploaded yet, ≠ different, ↓ only on the board.
 - **🔌 Work without the board.** Plug it back in and it catches up. Nothing is overwritten without asking.
-- **⚡ `F5` runs, `Cmd+F2` / `Ctrl+F2` stops.** Just like Thonny, in real VS Code.
+- **▶ Run file, ■ Stop.** One click at the top of the editor runs the file on the board, and Stop ends it. All in real VS Code, with your extensions and Git.
 
 ## Get started
 
 1. Install mpremote 1.26 or newer: `pip install -U mpremote`
 2. Plug in your board and click **MPY: Select board** in the status bar.
 3. Open your project folder and a `.py` file.
-4. Press `F5`. 🎉
+4. Click **▶ Run file** at the top of the editor. 🎉
 
 For a guided tour, run **MPY Workbench: Get Started**.
 

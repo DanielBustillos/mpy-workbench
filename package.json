@@ -2,7 +2,7 @@
   "name": "mpy-workbench",
   "icon": "media/logo.png",
   "displayName": "MPY Workbench – MicroPython",
-  "description": "Work on your MicroPython board as if it were a local folder: save to upload (and restart the running program), F5 to run, see what differs. ESP32 and more, via mpremote.",
+  "description": "Work on your MicroPython board as if it were a local folder: save to upload (and restart the running program), Run file in one click, see what differs. ESP32 and more, via mpremote.",
   "version": "0.4.2",
   "publisher": "DanielBucam",
   "engines": {
@@ -758,7 +758,7 @@
           {
             "id": "run",
             "title": "Run a file on the board",
-            "description": "Open a .py file and press F5. Stop it with ⌘F2 (Ctrl+F2 on Windows and Linux).\n[Run Current File](command:mpyWorkbench.runActiveFile)",
+            "description": "Open a .py file and click ▶ Run file at the top of the editor. ■ Stop ends it.\n[Run file](command:mpyWorkbench.runActiveFile)",
             "media": {
               "markdown": "media/walkthrough/run.md"
             },
