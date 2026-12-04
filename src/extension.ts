@@ -1,18 +1,15 @@
 
 import * as vscode from "vscode";
-import { FilesTree, FileNode } from "./filesView";
+import { FilesTree, FileNode, LocalFileNode } from "./filesView";
 import { SyncSummary, planOnConnect } from "./fileStatus";
 import { ActionsTree } from "./actions";
 import { SyncTree } from "./syncView";
-import { LocalFileNode } from "./localFilesView";
 import { Esp32Node } from "./types";
 import * as mp from "./mpremote";
-import { refreshFileTreeCache, debugTreeParsing, debugFilesystemStatus, runMpremote } from "./mpremote";
+import { runMpremote } from "./mpremote";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import { buildManifest, diffManifests, saveManifest, loadManifest, defaultIgnorePatterns, createIgnoreMatcher, createEmptyManifest, Manifest, entryKind, isSymlink } from "./sync";
-import { Esp32DecorationProvider } from "./decorations";
-import { listDirPyRaw } from "./pyraw";
 import {
   disconnectReplTerminal,
   restartReplInExistingTerminal,
@@ -318,11 +315,6 @@ export function activate(context: vscode.ExtensionContext) {
   const actionsView = vscode.window.createTreeView("mpyWorkbenchActionsView", { treeDataProvider: actionsTree });
   const syncTree = new SyncTree();
   const syncView = vscode.window.createTreeView("mpyWorkbenchSyncView", { treeDataProvider: syncTree });
-  const localFilesTree = tree;
-  const decorations = new Esp32DecorationProvider();
-  context.subscriptions.push(vscode.window.registerFileDecorationProvider(decorations));
-  // Export decorations for use in other modules
-  (global as any).esp32Decorations = decorations;
 
   let lastLocalOnlyNotice = 0;
 
@@ -647,17 +639,6 @@ export function activate(context: vscode.ExtensionContext) {
       // Clear cache and force next listing to come from device
       tree.refreshAll();
     }),
-    vscode.commands.registerCommand("mpyWorkbench.refreshFileTreeCache", async () => {
-      try {
-        log.debug("Starting manual file tree cache refresh...");
-        await mp.refreshFileTreeCache();
-        log.debug("File tree cache refresh completed");
-        vscode.window.showInformationMessage("File tree cache refreshed successfully");
-      } catch (error: any) {
-        log.error("File tree cache refresh failed:", error);
-        vscode.window.showErrorMessage(`File tree cache refresh failed: ${error?.message || error}`);
-      }
-    }),
     vscode.commands.registerCommand("mpyWorkbench.initializeWorkspace", async () => {
       try {
         const ws = getWorkspaceFolder();
@@ -707,28 +688,6 @@ export function activate(context: vscode.ExtensionContext) {
       } catch (error: any) {
         log.error("Manifest rebuild failed:", error);
         vscode.window.showErrorMessage(`Manifest rebuild failed: ${error?.message || error}`);
-      }
-    }),
-    vscode.commands.registerCommand("mpyWorkbench.debugTreeParsing", async () => {
-      try {
-        log.debug("Starting tree parsing debug...");
-        await debugTreeParsing();
-        log.debug("Tree parsing debug completed");
-        vscode.window.showInformationMessage("Tree parsing debug completed - check console for details");
-      } catch (error: any) {
-        log.error("Tree parsing debug failed:", error);
-        vscode.window.showErrorMessage(`Tree parsing debug failed: ${error?.message || error}`);
-      }
-    }),
-    vscode.commands.registerCommand("mpyWorkbench.debugFilesystemStatus", async () => {
-      try {
-        log.debug("Starting filesystem status debug...");
-        await debugFilesystemStatus();
-        log.debug("Filesystem status debug completed");
-        vscode.window.showInformationMessage("Filesystem status debug completed - check console for details");
-      } catch (error: any) {
-        log.error("Filesystem status debug failed:", error);
-        vscode.window.showErrorMessage(`Filesystem status debug failed: ${error?.message || error}`);
       }
     }),
     vscode.commands.registerCommand("mpyWorkbench.cancelAllTasks", async () => {
@@ -809,26 +768,6 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
 
-    vscode.commands.registerCommand("mpyWorkbench.localOpen", async (node?: LocalFileNode) => {
-      node = selectedLocalNode(node);
-      if (!node) return;
-      const uri = vscode.Uri.file(node.fsPath);
-      if (node.kind === "file") {
-        await vscode.commands.executeCommand("vscode.open", uri);
-      } else {
-        await vscode.commands.executeCommand("revealFileInOS", uri);
-      }
-    }),
-    vscode.commands.registerCommand("mpyWorkbench.localCut", async (node?: LocalFileNode) => {
-      node = selectedLocalNode(node);
-      if (!node) return;
-      await vscode.commands.executeCommand("filesExplorer.cut", vscode.Uri.file(node.fsPath));
-    }),
-    vscode.commands.registerCommand("mpyWorkbench.localCopy", async (node?: LocalFileNode) => {
-      node = selectedLocalNode(node);
-      if (!node) return;
-      await vscode.commands.executeCommand("filesExplorer.copy", vscode.Uri.file(node.fsPath));
-    }),
     vscode.commands.registerCommand("mpyWorkbench.localCopyPath", async (node?: LocalFileNode) => {
       node = selectedLocalNode(node);
       if (!node) return;
@@ -854,7 +793,7 @@ export function activate(context: vscode.ExtensionContext) {
       const newUri = vscode.Uri.file(newPath);
       try {
         await vscode.workspace.fs.rename(uri, newUri, { overwrite: false });
-        localFilesTree.refreshTree();
+        tree.refreshTree();
       } catch (err: any) {
         vscode.window.showErrorMessage(`Rename failed: ${err?.message ?? String(err)}`);
       }
@@ -872,7 +811,7 @@ export function activate(context: vscode.ExtensionContext) {
       const uri = vscode.Uri.file(node.fsPath);
       try {
         await vscode.workspace.fs.delete(uri, { recursive: node.kind === "dir", useTrash: true });
-        localFilesTree.refreshTree();
+        tree.refreshTree();
       } catch (err: any) {
         vscode.window.showErrorMessage(`Delete failed: ${err?.message ?? String(err)}`);
       }
@@ -993,7 +932,6 @@ export function activate(context: vscode.ExtensionContext) {
 
         vscode.window.showInformationMessage(`Board: Sync all files (Local → Board) completed${summary ? ` (${summary})` : ""}`);
         // Clear any diff/local-only markers after successful sync-all
-        decorations.clear();
         tree.refreshTree();
       } catch (error: any) {
         vscode.window.showErrorMessage(`Upload failed: ${error?.message ?? String(error)}`);
@@ -1076,7 +1014,6 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showInformationMessage(`Board: Sync all files (Board → Local) completed (${summary})`);
       }
       // Clear any diff/local-only markers after successful sync-all
-      decorations.clear();
       tree.refreshTree();
     }),
 
@@ -1090,15 +1027,6 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.window.showInformationMessage("Board: ESP32 REPL closed");
     }),
 
-    vscode.commands.registerCommand("mpyWorkbench.autoSuspendLs", async (pathArg: string) => {
-      listingInProgress = true;
-      try {
-        const usePyRaw = vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.usePyRawList", false);
-        return await withAutoSuspend(() => (usePyRaw ? listDirPyRaw(pathArg) : mp.lsTyped(pathArg)));
-      } finally {
-        listingInProgress = false;
-      }
-    }),
     // Keep welcome button visibility in sync if user changes settings directly
     vscode.workspace.onDidChangeConfiguration(e => {
       if (e.affectsConfiguration('mpyWorkbench.connect')) updatePortContext();
@@ -1239,33 +1167,6 @@ export function activate(context: vscode.ExtensionContext) {
           log.error(`openFile (extension fallback): Failed to copy file to temp location:`, copyError);
           vscode.window.showErrorMessage(`Failed to copy file from board to temp location: ${copyError?.message || copyError}`);
         }
-      }
-    }),
-    vscode.commands.registerCommand("mpyWorkbench.downloadFileFromBoard", async (node?: Esp32Node) => {
-      node = selectedBoardNode(node);
-      if (!node) return;
-      if (node.kind !== "file") return;
-      const ws = vscode.workspace.workspaceFolders?.[0];
-      if (!ws) {
-        vscode.window.showErrorMessage("No workspace folder open");
-        return;
-      }
-      if (isReplOpen()) {
-        await disconnectReplTerminal();
-        await new Promise(r => setTimeout(r, 400));
-      }
-      const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
-      const rel = toLocalRelative(node.path, rootPath);
-      const abs = path.join(getSyncRoot(ws), ...rel.split("/"));
-      try {
-        await fs.mkdir(path.dirname(abs), { recursive: true });
-        await withAutoSuspend(() => mp.cpFromDevice(node.path, abs));
-        tree.addNode(node.path, false);
-        vscode.window.showInformationMessage(`Downloaded to ${rel}`);
-        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
-        await vscode.window.showTextDocument(doc, { preview: false });
-      } catch (err: any) {
-        vscode.window.showErrorMessage(`Download failed: ${err?.message ?? String(err)}`);
       }
     }),
     vscode.commands.registerCommand("mpyWorkbench.mkdir", async (node?: Esp32Node) => {
@@ -1413,42 +1314,6 @@ export function activate(context: vscode.ExtensionContext) {
       });
       context.subscriptions.push(saveDisposable, closeDisposable);
     }),
-    vscode.commands.registerCommand("mpyWorkbench.openFileFromLocal", async (node?: Esp32Node) => {
-      node = selectedBoardNode(node);
-      if (!node) return;
-      if (node?.kind !== "file") return;
-      const abs = deviceToLocalAbs(node.path);
-      if (!abs) { vscode.window.showErrorMessage("No workspace folder open"); return; }
-      try {
-        await fs.access(abs);
-        const doc = await vscode.workspace.openTextDocument(abs);
-        await vscode.window.showTextDocument(doc, { preview: true });
-      } catch {
-        vscode.window.showErrorMessage(`File not found in local workspace: ${abs}`);
-      }
-    }),
-    vscode.commands.registerCommand("mpyWorkbench.syncFileLocalToBoard", async (node?: Esp32Node) => {
-      node = selectedBoardNode(node);
-      if (!node) return;
-      if (node?.kind !== "file") return;
-      const abs = deviceToLocalAbs(node.path);
-      if (!abs) { vscode.window.showErrorMessage("No workspace folder open"); return; }
-      try {
-        try {
-          await fs.access(abs);
-        } catch {
-          const pick = await vscode.window.showWarningMessage(`Local file not found: ${abs}. Download from board first?`, { modal: true }, "Download");
-          if (pick !== "Download") return;
-          await fs.mkdir(path.dirname(abs), { recursive: true });
-          await withAutoSuspend(() => mp.cpFromDevice(node.path, abs));
-        }
-        await withAutoSuspend(() => mp.cpToDevice(abs, node.path));
-        tree.addNode(node.path, false);
-        vscode.window.showInformationMessage(`Synced local → board: ${node.path}`);
-      } catch (err: any) {
-        vscode.window.showErrorMessage(`Sync failed: ${err?.message ?? String(err)}`);
-      }
-    }),
     vscode.commands.registerCommand("mpyWorkbench.syncFileBoardToLocal", async (node?: Esp32Node) => {
       node = selectedBoardNode(node);
       if (!node) return;
@@ -1502,7 +1367,7 @@ export function activate(context: vscode.ExtensionContext) {
         try {
           await vscode.workspace.fs.delete(vscode.Uri.file(abs), { recursive: true, useTrash: true });
         } catch { /* not present locally */ }
-        localFilesTree.refreshTree();
+        tree.refreshTree();
       }
     }),
     vscode.commands.registerCommand("mpyWorkbench.newFileInTree", async (node?: Esp32Node) => {
@@ -1533,7 +1398,7 @@ export function activate(context: vscode.ExtensionContext) {
       } catch (err: any) {
         vscode.window.showWarningMessage(`File created locally but upload to board failed: ${err?.message ?? err}`);
       }
-      localFilesTree.refreshTree();
+      tree.refreshTree();
     }),
     vscode.commands.registerCommand("mpyWorkbench.newFolderInTree", async (node?: Esp32Node) => {
       node = selectedBoardNode(node, false);
@@ -1550,7 +1415,7 @@ export function activate(context: vscode.ExtensionContext) {
         tree.addNode(devicePath, true);
         const localPath = deviceToLocalAbs(devicePath);
         if (localPath) await fs.mkdir(localPath, { recursive: true });
-        localFilesTree.refreshTree();
+        tree.refreshTree();
         vscode.window.showInformationMessage(`Folder created: ${devicePath}`);
       } catch (err: any) {
         vscode.window.showErrorMessage(`Error creating folder: ${err?.message ?? err}`);
@@ -1585,7 +1450,7 @@ export function activate(context: vscode.ExtensionContext) {
       const localNew = deviceToLocalAbs(newPath);
       if (localOld && localNew) {
         try { await fs.rename(localOld, localNew); } catch { /* not present locally */ }
-        localFilesTree.refreshTree();
+        tree.refreshTree();
       }
       tree.removeNode(oldPath);
       forgetBoardSha(oldPath);

@@ -50,7 +50,6 @@
     "url": "https://github.com/DanielBustillos/mpy-workbench"
   },
   "contributes": {
-    "viewsWelcome": [],
     "viewsContainers": {
       "activitybar": [
         {
@@ -194,18 +193,6 @@
         "icon": "$(debug-pause)"
       },
       {
-        "command": "mpyWorkbench.openFileFromLocal",
-        "title": "Open File from Local (default)",
-        "category": "MPY Workbench",
-        "icon": "$(file-directory)"
-      },
-      {
-        "command": "mpyWorkbench.syncFileLocalToBoard",
-        "title": "Sync File Local → Board",
-        "category": "MPY Workbench",
-        "icon": "$(cloud-upload)"
-      },
-      {
         "command": "mpyWorkbench.syncFileBoardToLocal",
         "title": "Download from Board",
         "category": "MPY Workbench",
@@ -285,21 +272,6 @@
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "mpyWorkbench.localOpen",
-        "title": "Open",
-        "category": "MPY Workbench"
-      },
-      {
-        "command": "mpyWorkbench.localCut",
-        "title": "Cut",
-        "category": "MPY Workbench"
-      },
-      {
-        "command": "mpyWorkbench.localCopy",
-        "title": "Copy",
-        "category": "MPY Workbench"
-      },
-      {
         "command": "mpyWorkbench.localCopyPath",
         "title": "Copy Path",
         "category": "MPY Workbench"
@@ -318,12 +290,6 @@
         "command": "mpyWorkbench.localDelete",
         "title": "Delete from This Computer",
         "category": "MPY Workbench"
-      },
-      {
-        "command": "mpyWorkbench.downloadFileFromBoard",
-        "title": "Download File from Board",
-        "category": "MPY Workbench",
-        "icon": "$(cloud-download)"
       },
       {
         "command": "mpyWorkbench.cancelAllTasks",
@@ -493,14 +459,6 @@
           "when": "false"
         },
         {
-          "command": "mpyWorkbench.openFileFromLocal",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.syncFileLocalToBoard",
-          "when": "false"
-        },
-        {
           "command": "mpyWorkbench.syncFileBoardToLocal",
           "when": "false"
         },
@@ -513,23 +471,7 @@
           "when": "false"
         },
         {
-          "command": "mpyWorkbench.downloadFileFromBoard",
-          "when": "false"
-        },
-        {
           "command": "mpyWorkbench.uploadToBoard",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.localOpen",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.localCut",
-          "when": "false"
-        },
-        {
-          "command": "mpyWorkbench.localCopy",
           "when": "false"
         },
         {
@@ -620,11 +562,6 @@
           "type": "boolean",
           "default": true,
           "description": "Keep the board's serial port open in one background process (much faster: no new mpremote process, port opening and soft reset per action) and use one \"MPY Board\" terminal for Run file and the REPL. Turn off to use one mpremote process per action, as before 0.4.0. Use \"Release Serial Port\" to let another program use the board."
-        },
-        "mpyWorkbench.usePyRawList": {
-          "type": "boolean",
-          "default": false,
-          "description": "List directories using a Python raw REPL script (requires python3 + mpremote)."
         },
         "mpyWorkbench.baudRate": {
           "type": "number",

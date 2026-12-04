@@ -12,6 +12,9 @@ import { getSyncRoot, rememberedBoardSha, toDevicePath, toLocalRelative } from "
 import { BoardEntry, FileState, LocalEntry, STATE_LABELS, SyncSummary, TreeEntry, childrenOf, summarize } from "./fileStatus";
 import { log } from "./logger";
 
+/** What the commands that act on a file of this computer need from a row. */
+export type LocalFileNode = Pick<FileNode, "kind" | "name" | "relPath" | "fsPath">;
+
 /** A row of the view. It works with the commands of both old views: `path` is the board path, `fsPath`/`relPath` the local file. */
 export interface FileNode {
   kind: "file" | "dir";
