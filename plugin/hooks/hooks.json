@@ -1,0 +1,17 @@
+{
+  "description": "Uploads each file Claude edits to the MicroPython board, in projects with .mpy-workbench/ or .mpyignore (MPYWB_AUTO_UPLOAD=1 for any project, 0 to turn it off).",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${MPYWB_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/bin/mpywb\" hook-upload",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

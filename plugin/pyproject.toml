@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mpy-workbench"
-version = "0.1.0"
+version = "0.2.0"
 description = "Run, upload and debug MicroPython on a board over USB, from the terminal or any MCP client (Claude Code, Cursor…)."
 readme = "README.md"
 license = "MIT"
@@ -14,9 +14,12 @@ keywords = ["micropython", "esp32", "raspberry-pi-pico", "mpremote", "mcp"]
 
 [project.urls]
 Homepage = "https://github.com/DanielBustillos/mpy-workbench/tree/main/plugin"
+Repository = "https://github.com/DanielBustillos/mpy-workbench"
+Issues = "https://github.com/DanielBustillos/mpy-workbench/issues"
 
 [project.scripts]
 mpywb = "mpywb.cli:main"
+mpy-workbench = "mpywb.cli:main"
 
 [tool.setuptools]
 packages = ["mpywb"]

@@ -8,6 +8,8 @@
   mpywb stop | reset                Ctrl-C | soft reset
   mpywb put lib/                    upload changed files (checked by SHA-256)
   mpywb ls [/lib] | cat /boot.py    look at the board's files
+  mpywb diff [main.py]              what differs between the project and the board
+  mpywb sync [--delete] [--dry-run] make the board match the project (.mpyignore applies)
   mpywb mcp                         MCP server on stdio (for Claude Code and other agents)
 
 --port picks the board (else $MPYWB_PORT, else the only board plugged in).
@@ -45,9 +47,17 @@ def main(argv=None):
     p.add_argument("path", nargs="?", default="/")
     p = sub.add_parser("cat")
     p.add_argument("path")
+    p = sub.add_parser("diff")
+    p.add_argument("path", nargs="?")
+    p = sub.add_parser("sync")
+    p.add_argument("--delete", action="store_true", help="also delete board files that are not in the project")
+    p.add_argument("--dry-run", action="store_true", help="only say what would change")
     sub.add_parser("mcp")
+    sub.add_parser("hook-upload", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
 
+    if a.cmd == "hook-upload":
+        return _hook_upload()
     if a.cmd == "mcp":
         from .mcp_server import serve
         serve()
@@ -76,6 +86,10 @@ def main(argv=None):
             text = tools.tool_soft_reset(a.port)
         elif a.cmd == "put":
             text = tools.tool_upload(a.path, a.port, a.device_path)
+        elif a.cmd == "diff":
+            text = tools.tool_diff(a.path, a.port)
+        elif a.cmd == "sync":
+            text = tools.tool_sync(a.port, a.delete, a.dry_run)
         elif a.cmd == "ls":
             text = tools.tool_list_files(a.path, a.port)
         else:
@@ -85,6 +99,26 @@ def main(argv=None):
         return 2
     print(text)
     return rc
+
+
+def _hook_upload():
+    """Claude Code PostToolUse hook (Edit/Write): uploads the edited file. Never fails the
+    tool call: problems become a note for Claude, and non-board projects are left alone."""
+    import json
+
+    from . import tools
+
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return 0
+    try:
+        note = tools.hook_upload(event)
+    except Exception as e:  # never break Claude's edit because of the board
+        note = "Auto-upload skipped: %s" % e
+    if note:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}}))
+    return 0
 
 
 if __name__ == "__main__":

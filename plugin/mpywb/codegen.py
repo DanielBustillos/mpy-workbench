@@ -92,3 +92,86 @@ def split_raw_output(data):
     if second < 0:
         return data[:first], data[first + 1:], False
     return data[:first], data[first + 1:second], True
+
+
+WALK_MARK = "MPYWB_WALK"
+
+
+def walk_code(root="/"):
+    """Prints every folder and file under `root` on the board, with file sizes."""
+    r = "" if root in ("", "/") else "/" + root.strip("/")
+    return "\n".join([
+        "import os",
+        "def _w(p):",
+        " for e in os.ilistdir(p or '/'):",
+        "  f = p + '/' + e[0]",
+        "  if e[1] & 0x4000:",
+        "   print(%s + ' D ' + f)" % py_str(WALK_MARK),
+        "   _w(f)",
+        "  else:",
+        "   s = e[3] if len(e) > 3 and e[3] >= 0 else os.stat(f)[6]",
+        "   print(%s + ' F ' + str(s) + ' ' + f)" % py_str(WALK_MARK),
+        "try:",
+        " _w(%s)" % py_str(r),
+        "except OSError:",
+        " pass",
+    ])
+
+
+def parse_walk(out):
+    """{board path: size} for files, and the set of folders."""
+    files, dirs = {}, set()
+    for line in out.splitlines():
+        line = line.rstrip("\r")
+        if not line.startswith(WALK_MARK + " "):
+            continue
+        rest = line[len(WALK_MARK) + 1:]
+        if rest.startswith("D "):
+            dirs.add(rest[2:])
+        elif rest.startswith("F "):
+            size, _, path = rest[2:].partition(" ")
+            if size.isdigit() and path:
+                files[path] = int(size)
+    return files, dirs
+
+
+HASH_MARK = "MPYWB_HASH"
+
+
+def hashes_code(paths):
+    """Prints the SHA-256 of each board file: MPYWB_HASH:<sha|missing|nohash>:<path>."""
+    return "\n".join([
+        "try:",
+        " import hashlib, binascii",
+        "except ImportError:",
+        " hashlib = None",
+        "for _p in %s:" % repr([str(p) for p in paths]),
+        " try:",
+        "  _f = open(_p, 'rb')",
+        " except OSError:",
+        "  print(%s + ':missing:' + _p)" % py_str(HASH_MARK),
+        "  continue",
+        " if hashlib is None or not hasattr(hashlib, 'sha256'):",
+        "  _f.close()",
+        "  print(%s + ':nohash:' + _p)" % py_str(HASH_MARK),
+        "  continue",
+        " _h = hashlib.sha256()",
+        " while True:",
+        "  _b = _f.read(512)",
+        "  if not _b: break",
+        "  _h.update(_b)",
+        " _f.close()",
+        " print(%s + ':' + binascii.hexlify(_h.digest()).decode() + ':' + _p)" % py_str(HASH_MARK),
+    ])
+
+
+def parse_hashes(out):
+    """{board path: sha256 hex, None (missing) or "" (board can't hash)}."""
+    result = {}
+    for line in out.splitlines():
+        line = line.rstrip("\r")
+        if not line.startswith(HASH_MARK + ":"):
+            continue
+        value, _, path = line[len(HASH_MARK) + 1:].partition(":")
+        result[path] = None if value == "missing" else ("" if value == "nohash" else value.lower())
+    return result

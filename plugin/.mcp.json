@@ -1,8 +1,11 @@
 {
   "mcpServers": {
     "board": {
-      "command": "python3",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/mpywb", "mcp"]
+      "command": "${MPYWB_PYTHON:-python3}",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/bin/mpywb",
+        "mcp"
+      ]
     }
   }
 }
