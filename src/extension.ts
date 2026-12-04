@@ -36,7 +36,7 @@ import {
   setBoardShaStore
 } from "./mpremoteCommands";
 import { RunOnSave } from "./runOnSave";
-import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython } from "./pythonInterpreter";
+import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython, installMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
 import { initBoardTerminal } from "./boardTerminal";
 import { syncRelative } from "./syncRoot";
@@ -274,14 +274,24 @@ export function activate(context: vscode.ExtensionContext) {
 
   /** Context keys that check off the "Get Started" walkthrough steps. */
   async function updateSetupContext(): Promise<void> {
+    let mpremoteReady = false;
     try {
       const py = await describePython(vscode.workspace.workspaceFolders?.[0]);
-      await vscode.commands.executeCommand("setContext", "mpyWorkbench.mpremoteReady", py.runs && !!py.mpremoteVersion);
-    } catch {
-      await vscode.commands.executeCommand("setContext", "mpyWorkbench.mpremoteReady", false);
-    }
-    await vscode.commands.executeCommand("setContext", "mpyWorkbench.initialized", await isLocalSyncInitialized());
+      mpremoteReady = py.runs && !!py.mpremoteVersion;
+    } catch { /* no usable Python */ }
+    const initialized = await isLocalSyncInitialized();
+    await vscode.commands.executeCommand("setContext", "mpyWorkbench.mpremoteReady", mpremoteReady);
+    await vscode.commands.executeCommand("setContext", "mpyWorkbench.initialized", initialized);
+    // Rows at the top of Files: Install mpremote / Choose Python, Initialize Workspace
+    tree.setSetupState({ mpremoteReady, initialized: !vscode.workspace.workspaceFolders?.length || initialized });
+    void refreshAutoSyncStatus();
   }
+  context.subscriptions.push(vscode.commands.registerCommand("mpyWorkbench.installMpremote", async () => {
+    const py = await describePython(vscode.workspace.workspaceFolders?.[0]);
+    await installMpremote(py.path);
+    clearPythonCache();
+    await updateSetupContext();
+  }));
   context.subscriptions.push(
     vscode.commands.registerCommand("mpyWorkbench.showWelcome", () =>
       vscode.commands.executeCommand("workbench.action.openWalkthrough", `${context.extension.id}#gettingStarted`, false)),
@@ -469,6 +479,7 @@ export function activate(context: vscode.ExtensionContext) {
         : v.tone === "warning" ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
       boardStatus.show();
       void vscode.commands.executeCommand("setContext", "mpyWorkbench.running", st.mode === "run");
+      void vscode.commands.executeCommand("setContext", "mpyWorkbench.autoSync", st.autoSync);
     } catch (e) {
       log.warn("Board status refresh failed:", e);
     }
@@ -669,20 +680,9 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("mpyWorkbench.initializeWorkspace", async () => {
       try {
         const ws = getWorkspaceFolder();
-        const initialized = await isLocalSyncInitialized();
-        if (initialized) {
-          const choice = await vscode.window.showWarningMessage(
-            "De-initialize will remove the .mpy-workbench folder and sync state. Continue?",
-            { modal: true },
-            "De-initialize",
-            "Cancel"
-          );
-          if (choice !== "De-initialize") return;
-          await fs.rm(path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR), { recursive: true, force: true });
-          vscode.window.showInformationMessage("Workspace de-initialized.");
-          await refreshAutoSyncStatus();
-          syncTree.refreshTree();
-          void updateSetupContext();
+        // De-initializing has its own command, so this one can't undo the setup by accident
+        if (await isLocalSyncInitialized()) {
+          vscode.window.showInformationMessage("This workspace is already initialized for MPY Workbench.");
           return;
         }
         await initializeWorkspaceFiles(ws);
@@ -691,6 +691,27 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showErrorMessage(e?.message || "Failed to initialize workspace");
       }
     }),
+    vscode.commands.registerCommand("mpyWorkbench.deinitializeWorkspace", async () => {
+      try {
+        const ws = getWorkspaceFolder();
+        if (!(await isLocalSyncInitialized())) return;
+        const choice = await vscode.window.showWarningMessage(
+          "De-initialize will remove the .mpy-workbench folder and sync state. Continue?",
+          { modal: true },
+          "De-initialize"
+        );
+        if (choice !== "De-initialize") return;
+        await fs.rm(path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR), { recursive: true, force: true });
+        vscode.window.showInformationMessage("Workspace de-initialized.");
+        await refreshAutoSyncStatus();
+        syncTree.refreshTree();
+        void updateSetupContext();
+      } catch (e: any) {
+        vscode.window.showErrorMessage(e?.message || "Failed to de-initialize workspace");
+      }
+    }),
+    vscode.commands.registerCommand("mpyWorkbench.autoSyncTurnOff", () => vscode.commands.executeCommand("mpyWorkbench.toggleWorkspaceAutoSync")),
+    vscode.commands.registerCommand("mpyWorkbench.autoSyncTurnOn", () => vscode.commands.executeCommand("mpyWorkbench.toggleWorkspaceAutoSync")),
     vscode.commands.registerCommand("mpyWorkbench.rebuildManifest", async () => {
       try {
         log.debug("Starting manual manifest rebuild...");

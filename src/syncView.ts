@@ -51,7 +51,7 @@ export class SyncTree implements vscode.TreeDataProvider<SyncActionNode> {
       }
     } catch {}
     return [
-      { id: "initializeWorkspace", label: initLabel, command: "mpyWorkbench.initializeWorkspace" },
+      { id: "initializeWorkspace", label: initLabel, command: initialized ? "mpyWorkbench.deinitializeWorkspace" : "mpyWorkbench.initializeWorkspace" },
       { id: "toggleAutoSync", label: autoSyncLabel, command: "mpyWorkbench.toggleWorkspaceAutoSync" },
       { id: "baseline", label: "Upload all files (Local → Board)", command: "mpyWorkbench.syncBaseline" },
       { id: "baselineFromBoard", label: "Download all files (Board → Local)", command: "mpyWorkbench.syncBaselineFromBoard" },

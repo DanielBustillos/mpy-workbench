@@ -95,12 +95,14 @@
         {
           "id": "mpyWorkbenchActionsView",
           "name": "Board Actions",
-          "icon": "$(tools)"
+          "icon": "$(tools)",
+          "when": "config.mpyWorkbench.showActionViews"
         },
         {
           "id": "mpyWorkbenchSyncView",
           "name": "Sync utilities",
-          "icon": "$(sync)"
+          "icon": "$(sync)",
+          "when": "config.mpyWorkbench.showActionViews"
         }
       ]
     },
@@ -368,24 +370,71 @@
         "title": "Board Menu",
         "category": "MPY Workbench",
         "icon": "$(circuit-board)"
+      },
+      {
+        "command": "mpyWorkbench.autoSyncTurnOff",
+        "title": "Auto-sync on save is on (click to turn off)",
+        "category": "MPY Workbench",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "mpyWorkbench.autoSyncTurnOn",
+        "title": "Auto-sync on save is off (click to turn on)",
+        "category": "MPY Workbench",
+        "icon": "$(sync-ignored)"
+      },
+      {
+        "command": "mpyWorkbench.deinitializeWorkspace",
+        "title": "De-initialize Workspace…",
+        "category": "MPY Workbench"
+      },
+      {
+        "command": "mpyWorkbench.installMpremote",
+        "title": "Install mpremote",
+        "category": "MPY Workbench"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "mpyWorkbench.refresh",
-          "when": "view == mpyWorkbenchFsView",
+          "command": "mpyWorkbench.runActiveFile",
+          "when": "view == mpyWorkbenchFsView && mpyWorkbench.hasPort && !mpyWorkbench.running",
           "group": "navigation@0"
+        },
+        {
+          "command": "mpyWorkbench.stop",
+          "when": "view == mpyWorkbenchFsView && mpyWorkbench.hasPort && (mpyWorkbench.running || !config.mpyWorkbench.boardLink)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "mpyWorkbench.autoSyncTurnOff",
+          "when": "view == mpyWorkbenchFsView && mpyWorkbench.initialized && mpyWorkbench.autoSync",
+          "group": "navigation@2"
+        },
+        {
+          "command": "mpyWorkbench.autoSyncTurnOn",
+          "when": "view == mpyWorkbenchFsView && mpyWorkbench.initialized && !mpyWorkbench.autoSync",
+          "group": "navigation@2"
         },
         {
           "command": "mpyWorkbench.syncBaseline",
           "when": "view == mpyWorkbenchFsView",
-          "group": "navigation@1"
+          "group": "navigation@3"
+        },
+        {
+          "command": "mpyWorkbench.syncBaselineFromBoard",
+          "when": "view == mpyWorkbenchFsView",
+          "group": "navigation@4"
+        },
+        {
+          "command": "mpyWorkbench.refresh",
+          "when": "view == mpyWorkbenchFsView",
+          "group": "navigation@5"
         },
         {
           "command": "mpyWorkbench.pickPort",
           "when": "view == mpyWorkbenchFsView",
-          "group": "navigation@2"
+          "group": "navigation@6"
         },
         {
           "submenu": "mpyWorkbench.boardFilesMenu",
@@ -527,6 +576,42 @@
         {
           "command": "mpyWorkbench.compareWithBoard",
           "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.autoSyncTurnOff",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.autoSyncTurnOn",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.deinitializeWorkspace",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.runFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.syncBaselineFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.syncBaselineFromBoardFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.runActiveFileFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.openReplFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.deleteAllBoardFromView",
+          "when": "false"
         }
       ],
       "mpyWorkbench.boardFilesMenu": [
@@ -547,8 +632,39 @@
           "group": "1_sync@1"
         },
         {
+          "command": "mpyWorkbench.toggleWorkspaceAutoSync",
+          "when": "mpyWorkbench.initialized",
+          "group": "1_sync@2"
+        },
+        {
+          "command": "mpyWorkbench.openRepl",
+          "group": "2_board@0"
+        },
+        {
+          "command": "mpyWorkbench.softReset",
+          "group": "2_board@1"
+        },
+        {
+          "command": "mpyWorkbench.serialSendCtrlC",
+          "group": "2_board@2"
+        },
+        {
           "command": "mpyWorkbench.refresh",
-          "group": "2_view@0"
+          "group": "3_view@0"
+        },
+        {
+          "command": "mpyWorkbench.initializeWorkspace",
+          "when": "!mpyWorkbench.initialized",
+          "group": "4_setup@0"
+        },
+        {
+          "command": "mpyWorkbench.deleteAllBoard",
+          "group": "9_danger@0"
+        },
+        {
+          "command": "mpyWorkbench.deinitializeWorkspace",
+          "when": "mpyWorkbench.initialized",
+          "group": "9_danger@1"
         }
       ],
       "editor/title": [
@@ -654,6 +770,11 @@
           "type": "boolean",
           "default": false,
           "description": "Automatically stop a program started with \"Run file\" (Ctrl-C) before uploads, auto-sync on save, Run file, Stop and Soft reset, so the serial port is free. When disabled, stop the program yourself first (Thonny-style)."
+        },
+        "mpyWorkbench.showActionViews": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the old Board Actions and Sync utilities views. Their actions are also in the editor title, the Files view title and its ☰ menu, and the board item in the status bar."
         }
       }
     },

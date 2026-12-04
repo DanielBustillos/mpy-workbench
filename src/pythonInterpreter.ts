@@ -196,7 +196,7 @@ function notify(force: boolean, message: string, pythonPath: string, canInstall:
     });
 }
 
-async function installMpremote(pythonPath: string): Promise<void> {
+export async function installMpremote(pythonPath: string): Promise<void> {
     const args = ['-m', 'pip', 'install', '-U', 'mpremote'];
     const result = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `Installing mpremote into ${pythonPath}...` },

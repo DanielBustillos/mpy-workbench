@@ -4,6 +4,10 @@
 ### Cambiado
 - **Botones de la placa arriba del editor**: con un puerto elegido, los archivos Python tienen en la barra de título del editor Run file (▶ verde, para no confundirlo con el ▶ de la extensión de Python, que corre el archivo en la computadora), Open REPL, Soft Reset e Interrupt, los mismos de Board Actions. Mientras corre un programa, ▶ cambia a ■ rojo (Stop).
 - **Un solo indicador de la placa en la barra de estado**: en lugar de "MPY: AutoSync ON/OFF" y "MPY: Cancel", un elemento muestra el puerto (`usbmodem101`), qué hace la placa (`▶ running`, `REPL`, un ícono girando mientras hay una operación) y los dos puntos del auto-sync (o un ícono tachado si está apagado). Sin puerto dice "MPY: Select board". Al darle clic abre un menú con Run file, Stop, Open REPL, Soft Reset, prender o apagar el auto-sync (o inicializar el proyecto), subir pendientes, cancelar tareas, elegir puerto, soltar el puerto, elegir Python y ver el log. "MPY: N pending" sigue aparte.
+- **Vista Files más completa y sin las vistas de botones**: el título de Files tiene Run file / Stop, auto-sync (el ícono sale tachado cuando está apagado; clic para cambiarlo), Upload all, Download all, Refresh y Select port. El menú ☰ tiene lo demás: New file/folder, Open REPL, Soft Reset, Interrupt, Initialize Workspace y, aparte al final, Clear Device Files y De-initialize Workspace. **Board Actions** y **Sync utilities** quedan ocultas; se vuelven a mostrar con `mpyWorkbench.showActionViews`.
+- **Initialize y De-initialize separados**: "Initialize Workspace" ya no des-inicializa si el proyecto ya estaba inicializado; para eso está "De-initialize Workspace…", que pide confirmación.
+- **Filas de ayuda arriba de Files**: además de **Select port**, salen **Install mpremote** y **Choose Python** si no se encuentra mpremote, **Initialize Workspace** si la carpeta no está inicializada y **Upload all files** si la placa está vacía.
+- Los comandos internos "(View)" ya no aparecen en la paleta.
 
 ## [0.4.1] - 2026-12-04
 ### Añadido

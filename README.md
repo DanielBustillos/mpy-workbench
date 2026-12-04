@@ -66,8 +66,8 @@ Two other VS Code extensions work with MicroPython boards. Both are good at thin
    ```bash
    pip install -U mpremote
    ```
-2. **Plug in your board** and pick its serial port from **Board Actions** (or `MPY Workbench: Select Serial Port`).
-3. **Open your project folder** and click **Initialize Workspace** (in Sync Utilities, or when asked). This creates a small `.mpy-workbench/` folder.
+2. **Plug in your board** and pick its serial port: click **MPY: Select board** in the status bar, or the **Select port** row in **Files**.
+3. **Open your project folder** and click the **Initialize Workspace** row at the top of **Files** (or accept when asked). This creates a small `.mpy-workbench/` folder.
 4. **Open a `.py` file and press `F5`.** 🎉
 
 Prefer a guided tour? Run **`MPY Workbench: Get Started`**. It walks you through each step and checks them off on its own.
@@ -122,20 +122,20 @@ The **Files** view shows your project's files and the board's in one tree. Each 
 - Folders take the color of what needs attention inside them.
 - Hover a file for its buttons: **Compare with Board** (side-by-side diff), **Upload**, **Download**, or **Delete from Board** for files that are only there. Right-click for new files and folders, rename and delete.
 - Marks follow you as you work: a save turns the file to `↑`, and back to `✓` as soon as the upload finishes.
-- With no port selected, a **Select port** row at the top opens the port list.
+- Rows at the top show what's missing, with a button: **Install mpremote** / **Choose Python** when mpremote isn't found, **Select port**, **Initialize Workspace**, and **Upload all files** when the board is empty.
 - **When you connect**, the extension compares your project with the board. With auto-sync on, what you saved while the board was away is uploaded; anything else is offered in one notification (*Upload* or *Show Files*). Files that differ are never overwritten by themselves.
 
-### Sync utilities
+### Sync
 
-From the **Sync Utilities** view:
+The **Files** view title has buttons for Run file / Stop, auto-sync (the sync icon is crossed out when it's off; click to switch), Upload all, Download all, Refresh and Select port. Its **☰** menu has the rest: New file/folder, Open REPL, Soft Reset, Interrupt, Initialize Workspace, and, apart at the end, Clear Device Files and De-initialize Workspace.
 
-- **Initialize Workspace**: sets up the project (creates `.mpy-workbench/`).
-- **Auto-sync on save**: turns auto-sync on or off for this project.
 - **Upload all files (Local → Board)**: uploads every file not listed in `.mpyignore` that differs from the board copy.
 - **Download all files (Board → Local)**: copies the board files that differ to your project, overwriting local copies.
 
 Both compare files by hash first and only transfer what changed, so a second sync takes a second or two. Text files of 4 KB or more are sent compressed when the board's firmware has the `deflate` module (MicroPython 1.21+), about 2 to 2.5 times faster. Binary files (images, `.mpy`) are sent as base64, about twice as fast as before, on any firmware.
 - **Clear Device Files**: deletes every file on the device.
+
+The old **Board Actions** and **Sync utilities** views are hidden; turn them back on with `mpyWorkbench.showActionViews`.
 
 ### One terminal, one open connection
 
@@ -149,7 +149,7 @@ The extension keeps the board's serial port open in a single background process 
 
 ### Board control
 
-- **Stop**, **Soft Reset** (Ctrl-C + Ctrl-D) and **Interrupt** from **Board Actions**, with a single status bar message instead of pop-ups.
+- **Stop**, **Soft Reset** (Ctrl-C + Ctrl-D) and **Interrupt** from the editor title, the Files ☰ menu or the board item in the status bar, with a single status bar message instead of pop-ups.
 
 ## Configuration
 
