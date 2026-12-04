@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
-import { stateOf, childrenOf, folderState, buildBoardWalkCode, parseBoardWalk, LocalEntry, BoardEntry } from "../fileStatus";
+import { stateOf, childrenOf, folderState, buildBoardWalkCode, parseBoardWalk, summarize, planOnConnect, LocalEntry, BoardEntry } from "../fileStatus";
 
 const L = (sha: string, size = 3, ignored = false): LocalEntry => ({ isDir: false, size, sha, ignored });
 const B = (sha: string | undefined, size = 3): BoardEntry => ({ isDir: false, size, sha });
@@ -98,4 +98,21 @@ test("the board walk code lists a real folder tree (run in CPython)", (t) => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("summary of what needs syncing: changed here, only here, different", () => {
+  const local = new Map<string, LocalEntry>([
+    ["a.py", L("a2")], ["b.py", L("b")], ["c.py", L("c1")], ["d.py", L("d")], ["n.md", L("n", 3, true)],
+    ["lib", { isDir: true, size: 0, ignored: false }],
+  ]);
+  const board = new Map<string, BoardEntry>([["a.py", B("a1")], ["b.py", B("b")], ["c.py", B("c0")], ["x.py", B("x")]]);
+  assert.deepEqual(summarize(local, board, (rel: string) => rel === "a.py" ? "a1" : undefined),
+    { modified: ["a.py"], localOnly: ["d.py"], differs: ["c.py"] });
+});
+
+test("on connect: auto-sync uploads what was saved here, and only offers the rest", () => {
+  const s = { modified: ["a.py"], localOnly: ["new.py", "draft.py"], differs: ["c.py"] };
+  const pending = (rel: string) => rel === "new.py";
+  assert.deepEqual(planOnConnect(s, true, pending), { auto: ["a.py", "new.py"], offer: { changedHere: [], onlyHere: ["draft.py"] }, differs: ["c.py"] });
+  assert.deepEqual(planOnConnect(s, false, pending), { auto: [], offer: { changedHere: ["a.py"], onlyHere: ["new.py", "draft.py"] }, differs: ["c.py"] });
 });

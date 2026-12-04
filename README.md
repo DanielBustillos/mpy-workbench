@@ -87,7 +87,8 @@ The **Files** view shows your project's files and the board's in one tree. Each 
 - Folders take the color of what needs attention inside them.
 - Hover a file for its buttons: **Compare with Board** (side-by-side diff), **Upload**, **Download**, or **Delete from Board** for files that are only there. Right-click for new files and folders, rename and delete.
 - Marks follow you as you work: a save turns the file to `↑`, and back to `✓` as soon as the upload finishes.
-- With no port selected, the view shows your project files without marks.
+- With no port selected, a **Select port** row at the top opens the port list.
+- **When you connect**, the extension compares your project with the board. With auto-sync on, what you saved while the board was away is uploaded; anything else is offered in one notification (*Upload* or *Show Files*). Files that differ are never overwritten by themselves.
 
 ### Sync utilities
 

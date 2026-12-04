@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import * as mp from "./mpremote";
 import { createIgnoreMatcher, IgnoreMatcher } from "./sync";
 import { getSyncRoot, rememberedBoardSha, toDevicePath, toLocalRelative } from "./mpremoteCommands";
-import { BoardEntry, FileState, LocalEntry, STATE_LABELS, TreeEntry, childrenOf } from "./fileStatus";
+import { BoardEntry, FileState, LocalEntry, STATE_LABELS, SyncSummary, TreeEntry, childrenOf, summarize } from "./fileStatus";
 import { log } from "./logger";
 
 /** A row of the view. It works with the commands of both old views: `path` is the board path, `fsPath`/`relPath` the local file. */
@@ -50,6 +50,15 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
   private readonly decorationsChanged = new vscode.EventEmitter<vscode.Uri | vscode.Uri[] | undefined>();
   readonly onDidChangeFileDecorations = this.decorationsChanged.event;
 
+  private readonly connected = new vscode.EventEmitter<SyncSummary>();
+  /**
+   * Fired after the board is read for the first time since a port was chosen (or since
+   * it could not be read): what changed while it was away. Paths are relative (rel).
+   */
+  readonly onConnected = this.connected.event;
+  /** The next successful board read is a (re)connection. */
+  private connectPending = true;
+
   /** Set by extension.ts: a line at the top of the view (board state). */
   onRootStatus?: (message: string | undefined) => void;
 
@@ -79,9 +88,18 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
   /** The next refresh reads the board again. */
   clearCache(): void { this.boardStale = true; }
   enableRawListForNext(): void { this.boardStale = true; }
+  /** Board path and local path of a rel path (for uploading what onConnected reports). */
+  locate(rel: string): { devicePath: string; localPath: string } | undefined {
+    const ws = vscode.workspace.workspaceFolders?.[0];
+    const root = ws ? safeSyncRoot(ws) : undefined;
+    if (!root) return undefined;
+    return { devicePath: toDevicePath(rel, boardRoot()), localPath: path.join(root, ...rel.split("/")) };
+  }
+
   /** Reads the computer and the board again now (the Refresh button). */
   refreshAll(): void {
     this.boardStale = true;
+    this.connectPending = true;
     this.scheduleLocalScan(0);
   }
 
@@ -310,12 +328,18 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
           return board;
         });
         this.board = found;
+        if (this.connectPending) {
+          this.connectPending = false;
+          const rootPath = boardRoot();
+          this.connected.fire(summarize(this.local, found, rel => this.uploadedSha(toDevicePath(rel, rootPath))));
+        }
         this.setMessage(found.size === 0 && this.local.size === 0 ? "No files here or on the board." : undefined);
         log.debug(`Files view: read ${found.size} board entries in ${Date.now() - started} ms`);
       } catch (e: any) {
         const msg = String(e?.message ?? e);
         log.warn("Files view: could not read the board:", msg);
         this.boardStale = true;
+        this.connectPending = true;
         this.setMessage(/busy/i.test(msg)
           ? "A program is running on the board, so the marks may be out of date. Stop it, then Refresh."
           : `Can't read the board on ${port}. Check that it is plugged in, then Refresh.`);

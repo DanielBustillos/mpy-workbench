@@ -1,6 +1,7 @@
 
 import * as vscode from "vscode";
 import { FilesTree, FileNode } from "./filesView";
+import { SyncSummary, planOnConnect } from "./fileStatus";
 import { ActionsTree } from "./actions";
 import { SyncTree } from "./syncView";
 import { LocalFileNode } from "./localFilesView";
@@ -34,7 +35,8 @@ import {
   knowsBoardFile,
   getLastRunFile,
   rerunLastFile,
-  onBoardShaRemembered
+  onBoardShaRemembered,
+  setBoardShaStore
 } from "./mpremoteCommands";
 import { RunOnSave } from "./runOnSave";
 import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython } from "./pythonInterpreter";
@@ -349,6 +351,53 @@ export function activate(context: vscode.ExtensionContext) {
     load: () => context.workspaceState.get<PendingUpload[]>(PENDING_KEY),
     save: items => context.workspaceState.update(PENDING_KEY, items)
   });
+
+  // Hashes of what was uploaded, kept between sessions: a file changed while VS Code
+  // was closed still shows as "changed here" (↑) instead of "different" (≠)
+  const BOARD_SHA_KEY = "mpyWorkbench.uploadedHashes";
+  setBoardShaStore({
+    load: () => context.workspaceState.get<Record<string, string>>(BOARD_SHA_KEY),
+    save: v => { void context.workspaceState.update(BOARD_SHA_KEY, v); }
+  });
+
+  /**
+   * The board was just read after connecting: with auto-sync, what was saved here while
+   * it was away goes up by itself (files changed since their last upload, and saves that
+   * could not be uploaded). Anything else is only offered, never done: for a file that
+   * differs we can't tell which side is the good one.
+   */
+  context.subscriptions.push(tree.onConnected(s => { void onBoardConnected(s); }));
+  async function onBoardConnected(s: SyncSummary): Promise<void> {
+    const ws = vscode.workspace.workspaceFolders?.[0];
+    if (!ws) return;
+    const toItems = (rels: string[]): PendingUpload[] => rels.flatMap(rel => {
+      const at = tree.locate(rel);
+      return at ? [{ localPath: at.localPath, devicePath: at.devicePath, rel }] : [];
+    });
+    const files = (n: number) => n === 1 ? "1 file" : `${n} files`;
+    const autoSync = await isLocalSyncInitialized() && await workspaceAutoSyncEnabled(ws.uri.fsPath);
+    const plan = planOnConnect(s, autoSync, rel => { const at = tree.locate(rel); return !!at && pending.has(at.devicePath); });
+    if (plan.auto.length > 0) {
+      log.info(`Board connected: uploading ${plan.auto.length} file(s) saved while it was away:`, plan.auto);
+      const failed = await uploadSaved(toItems(plan.auto), true);
+      if (failed.length === 0) vscode.window.setStatusBarMessage(`Board: uploaded ${files(plan.auto.length)} saved while it was away`, 6000);
+    }
+    const { changedHere, onlyHere } = plan.offer;
+    const parts: string[] = [];
+    if (changedHere.length) parts.push(`${files(changedHere.length)} changed here`);
+    if (onlyHere.length) parts.push(`${files(onlyHere.length)} not on the board yet`);
+    if (s.differs.length) parts.push(`${files(s.differs.length)} different on the board`);
+    if (parts.length === 0) return;
+    const uploadable = [...changedHere, ...onlyHere];
+    const upload = `Upload ${files(uploadable.length)}`;
+    const choice = await vscode.window.showInformationMessage(`Board connected: ${parts.join(", ")}.`, ...(uploadable.length ? [upload] : []), "Show Files");
+    if (choice === upload) {
+      const failed = await uploadSaved(toItems(uploadable), false);
+      if (failed.length === 0) vscode.window.setStatusBarMessage(`Board: uploaded ${files(uploadable.length)}`, 5000);
+    } else if (choice === "Show Files") {
+      await vscode.commands.executeCommand("mpyWorkbenchFsView.focus");
+    }
+  }
   const pendingStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);
   pendingStatus.command = "mpyWorkbench.uploadPending";
   context.subscriptions.push(pendingStatus);

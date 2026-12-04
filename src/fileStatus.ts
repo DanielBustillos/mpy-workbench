@@ -186,3 +186,52 @@ export const STATE_LABELS: Record<FileState, { badge?: string; tooltip: string }
   ignored: { tooltip: "Ignored (.mpyignore): never uploaded" },
   unknown: { tooltip: "Board not read" },
 };
+
+export interface SyncSummary {
+  /** Changed here since the last upload (the board still has what we put there). */
+  modified: string[];
+  /** Only on this computer. */
+  localOnly: string[];
+  /** Different on the board, and we can't tell which side changed. */
+  differs: string[];
+}
+
+/** Files (not folders) that need attention, by state. Ignored files are left out. */
+export function summarize(
+  local: Map<string, LocalEntry>,
+  board: Map<string, BoardEntry>,
+  uploaded: (rel: string) => string | undefined = () => undefined
+): SyncSummary {
+  const out: SyncSummary = { modified: [], localOnly: [], differs: [] };
+  for (const [rel, l] of local) {
+    if (l.isDir || l.ignored) continue;
+    const s = stateOf(l, board.get(rel), true, uploaded(rel));
+    if (s === "modified" || s === "localOnly" || s === "differs") out[s].push(rel);
+  }
+  for (const k of Object.values(out)) k.sort();
+  return out;
+}
+
+export interface ConnectPlan {
+  /** Uploaded at once, without asking (auto-sync on). */
+  auto: string[];
+  /** Offered with an Upload button. */
+  offer: { changedHere: string[]; onlyHere: string[] };
+  /** Only reported: we can't tell which side is the good one. */
+  differs: string[];
+}
+
+/**
+ * What to do with the files that changed while the board was away. With auto-sync,
+ * files changed here since their last upload, and new files whose save could not be
+ * uploaded (`pending`), go up by themselves; everything else is only offered.
+ */
+export function planOnConnect(s: SyncSummary, autoSync: boolean, pending: (rel: string) => boolean): ConnectPlan {
+  if (!autoSync) return { auto: [], offer: { changedHere: s.modified, onlyHere: s.localOnly }, differs: s.differs };
+  const savedWhileAway = s.localOnly.filter(pending);
+  return {
+    auto: [...s.modified, ...savedWhileAway],
+    offer: { changedHere: [], onlyHere: s.localOnly.filter(rel => !pending(rel)) },
+    differs: s.differs,
+  };
+}

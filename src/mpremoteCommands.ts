@@ -235,6 +235,7 @@ export function knowsBoardFile(devicePath: string): boolean { return boardPaths.
 export function rememberBoardSha(devicePath: string, sha256: string): void {
   boardSha.set(devicePath, sha256.toLowerCase());
   boardPaths.add(devicePath);
+  saveBoardSha();
   for (const l of boardShaListeners) { try { l(devicePath, sha256.toLowerCase()); } catch { /* ignore */ } }
 }
 const boardShaListeners: Array<(devicePath: string, sha256: string) => void> = [];
@@ -251,6 +252,27 @@ export function forgetBoardSha(devicePath?: string): void {
   const under = (k: string) => k === devicePath || k.startsWith(devicePath.replace(/\/$/, "") + "/");
   for (const k of [...boardSha.keys()]) if (under(k)) boardSha.delete(k);
   for (const k of [...boardPaths]) if (under(k)) boardPaths.delete(k);
+  saveBoardSha();
+}
+
+/**
+ * Where the hashes of what was uploaded are kept between VS Code sessions (the
+ * workspace state). With them, a file changed while VS Code was closed still shows as
+ * "changed here" (↑) instead of just "different" (≠). A stale entry is harmless: it
+ * only counts when the board still has exactly that hash.
+ */
+let boardShaStore: { load(): Record<string, string> | undefined; save(v: Record<string, string>): void } | undefined;
+let boardShaSaveTimer: NodeJS.Timeout | undefined;
+export function setBoardShaStore(store: typeof boardShaStore): void {
+  boardShaStore = store;
+  for (const [k, v] of Object.entries(store?.load() ?? {})) if (!boardSha.has(k)) boardSha.set(k, v);
+}
+function saveBoardSha(): void {
+  if (!boardShaStore || boardShaSaveTimer) return;
+  boardShaSaveTimer = setTimeout(() => {
+    boardShaSaveTimer = undefined;
+    try { boardShaStore?.save(Object.fromEntries(boardSha)); } catch { /* only costs a ↑ shown as ≠ */ }
+  }, 500);
 }
 
 /**
