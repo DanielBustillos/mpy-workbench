@@ -32,9 +32,18 @@ export interface FileNode {
   onLocal: boolean;
   /** The old Board Files flag: open the local copy instead of downloading. */
   isLocalOnly?: boolean;
-  /** The "Select port" row shown at the top while no port is selected. */
-  selectPort?: boolean;
+  /** A row with a next step shown at the top of the view (see notices). */
+  notice?: NoticeKind;
 }
+
+/** Rows shown above the files when something has to be set up first. */
+export type NoticeKind = "selectPort" | "installMpremote" | "choosePython" | "uploadAll";
+const NOTICES: Record<NoticeKind, { label: string; description: string; tooltip: string; icon: string; color?: string; command: string }> = {
+  installMpremote: { label: "Install mpremote", description: "needed to talk to the board", tooltip: "mpremote was not found in the Python in use. Click to install it with pip.", icon: "warning", color: "list.warningForeground", command: "mpyWorkbench.installMpremote" },
+  choosePython: { label: "Choose Python", description: "one that has mpremote", tooltip: "Pick another Python interpreter", icon: "symbol-namespace", command: "mpyWorkbench.selectPython" },
+  selectPort: { label: "Select port", description: "to compare with the board", tooltip: "Choose the board's serial port", icon: "plug", command: "mpyWorkbench.pickPort" },
+  uploadAll: { label: "Upload all files", description: "the board is empty", tooltip: "Copy this project to the board", icon: "cloud-upload", command: "mpyWorkbench.syncBaseline" },
+};
 
 /** Never shown (like the Explorer's defaults). */
 const HIDDEN = new Set([".git", ".mpy-workbench", "node_modules", "__pycache__", ".vscode", ".idea", ".DS_Store"]);
@@ -166,9 +175,13 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
     const entries = childrenOf(element?.rel ?? "", this.local, this.board, (rel, isDir) => this.matcher(rel, isDir),
       rel => this.uploadedSha(toDevicePath(rel, rootPath)));
     const nodes = entries.map(e => this.toNode(e, ws, syncRoot, rootPath));
-    // No port: a button-like row at the top that opens the port list
-    if (!element && !selectedPort()) {
-      nodes.unshift({ kind: "file", name: "Select port", path: "", fsPath: "", relPath: "", rel: "", state: "unknown", onBoard: false, onLocal: false, selectPort: true });
+    // Button-like rows at the top for what has to be set up first
+    if (!element) {
+      const kinds: NoticeKind[] = [];
+      if (this.setup.mpremoteReady === false) kinds.push("installMpremote", "choosePython");
+      if (!selectedPort()) kinds.push("selectPort");
+      if (selectedPort() && this.board && this.board.size === 0 && this.local.size > 0) kinds.push("uploadAll");
+      nodes.unshift(...kinds.map(k => ({ kind: "file" as const, name: NOTICES[k].label, path: "", fsPath: "", relPath: "", rel: "", state: "unknown" as FileState, onBoard: false, onLocal: false, notice: k })));
     }
     return nodes;
   }
@@ -183,14 +196,15 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
   }
 
   getTreeItem(node: FileNode): vscode.TreeItem {
-    if (node.selectPort) {
-      const row = new vscode.TreeItem("Select port", vscode.TreeItemCollapsibleState.None);
-      row.id = "mpywb-select-port";
-      row.iconPath = new vscode.ThemeIcon("plug");
-      row.description = "to compare with the board";
-      row.tooltip = "Choose the board's serial port";
-      row.contextValue = "selectPort";
-      row.command = { command: "mpyWorkbench.pickPort", title: "Select port" };
+    if (node.notice) {
+      const n = NOTICES[node.notice];
+      const row = new vscode.TreeItem(n.label, vscode.TreeItemCollapsibleState.None);
+      row.id = `mpywb-notice-${node.notice}`;
+      row.iconPath = new vscode.ThemeIcon(n.icon, n.color ? new vscode.ThemeColor(n.color) : undefined);
+      row.description = n.description;
+      row.tooltip = n.tooltip;
+      row.contextValue = "notice";
+      row.command = { command: n.command, title: n.label };
       return row;
     }
     const item = new vscode.TreeItem(node.name, node.kind === "dir" ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
@@ -420,6 +434,14 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
 
   private setMessage(message: string | undefined): void {
     this.onRootStatus?.(message);
+  }
+
+  private setup: { mpremoteReady?: boolean } = {};
+  /** What is set up (from the extension): decides which notice rows are shown. */
+  setSetupState(state: { mpremoteReady: boolean }): void {
+    if (state.mpremoteReady === this.setup.mpremoteReady) return;
+    this.setup = state;
+    this.changed.fire();
   }
 
   private fire(): void {

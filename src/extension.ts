@@ -36,12 +36,13 @@ import {
   setBoardShaStore
 } from "./mpremoteCommands";
 import { RunOnSave } from "./runOnSave";
-import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython } from "./pythonInterpreter";
+import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython, installMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
 import { initBoardTerminal } from "./boardTerminal";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
 import { SyncIndicator, shortError, uploadFailureMessage } from "./syncIndicator";
+import { BoardMode, BoardState, boardMenuItems, boardStatusView } from "./boardStatus";
 import { needsDownload, needsUpload } from "./batchTransfer";
 import { MIN_COMPRESS_BYTES } from "./compressedUpload";
 import { countSuccess, readReviewState, shouldAskForReview, afterReviewAnswer, REVIEW_URL } from "./reviewPrompt";
@@ -71,51 +72,10 @@ export function activate(context: vscode.ExtensionContext) {
     return new Set(defaultIgnorePatterns());
   }
 
-  // Helper to validate if the local folder is initialized
-  async function isLocalSyncInitialized(): Promise<boolean> {
-    try {
-      const ws = getWorkspaceFolder();
-  const manifestPath = path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR, MPY_MANIFEST_FILE);
-      await fs.access(manifestPath);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  
-  /** Creates .mpy-workbench (ignore file and an empty manifest) for this workspace. */
-  async function initializeWorkspaceFiles(ws: vscode.WorkspaceFolder): Promise<void> {
-    await ensureMpyWorkbenchDir(ws.uri.fsPath);
-    await ensureWorkbenchIgnoreFile(ws.uri.fsPath);
-    const emptyManifest = createEmptyManifest(getSyncRoot(ws));
-    const manifestPath = path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR, MPY_MANIFEST_FILE);
-    await saveManifest(manifestPath, emptyManifest);
-    vscode.window.showInformationMessage("Workspace initialized for MPY Workbench.");
-    await refreshAutoSyncStatus();
-    syncTree.refreshTree();
-  }
-
-  /**
-   * True when the workspace is initialized. Otherwise offers to initialize it right
-   * away (instead of telling the user to run another command) and returns whether it was.
-   */
-  async function ensureInitializedOrAsk(ws: vscode.WorkspaceFolder): Promise<boolean> {
-    if (await isLocalSyncInitialized()) return true;
-    const init = "Initialize Workspace";
-    const choice = await vscode.window.showWarningMessage(
-      "This folder is not set up for MPY Workbench yet. Initialize it now?",
-      { modal: true, detail: "Creates a .mpy-workbench folder that keeps the sync state and ignore rules." },
-      init
-    );
-    if (choice !== init) return false;
-    try {
-      await initializeWorkspaceFiles(ws);
-      void updateSetupContext();
-      return true;
-    } catch (e: any) {
-      vscode.window.showErrorMessage(e?.message || "Failed to initialize workspace");
-      return false;
-    }
+  // Any open folder can be synced: there is no setup step (the old "Initialize
+  // Workspace"). .mpy-workbench/ is only created for a custom .mpyignore.
+  function hasWorkspace(): boolean {
+    return !!vscode.workspace.workspaceFolders?.length;
   }
 
   // Helper for delays in retry logic
@@ -124,7 +84,6 @@ export function activate(context: vscode.ExtensionContext) {
   // Workspace-level config and manifest stored in .mpy-workbench/
   const MPY_WORKBENCH_DIR = '.mpy-workbench';
   const MPY_CONFIG_FILE = 'config.json';
-  const MPY_MANIFEST_FILE = 'esp32sync.json';
 
   async function ensureMpyWorkbenchDir(wsPath: string) {
     try {
@@ -218,18 +177,12 @@ export function activate(context: vscode.ExtensionContext) {
     }
   }
 
-  async function writeWorkspaceConfig(wsPath: string, obj: any) {
-    try {
-      await ensureMpyWorkbenchDir(wsPath);
-      const p = path.join(wsPath, MPY_WORKBENCH_DIR, MPY_CONFIG_FILE);
-      await fs.writeFile(p, JSON.stringify(obj, null, 2), 'utf8');
-    } catch (e) {
-      log.error('Failed to write .mpy-workbench config', e);
-    }
-  }
-
-  // Returns true if autosync should run for this workspace (per-workspace override file wins, otherwise global setting)
+  // Auto-sync on save for this project: kept by VS Code (workspaceState); then the
+  // .mpy-workbench/config.json of older versions; then the global setting.
+  const AUTO_SYNC_KEY = "mpyWorkbench.autoSyncOnSave";
   async function workspaceAutoSyncEnabled(wsPath: string): Promise<boolean> {
+    const stored = context.workspaceState.get<boolean>(AUTO_SYNC_KEY);
+    if (typeof stored === 'boolean') return stored;
     const cfg = await readWorkspaceConfig(wsPath);
     if (typeof cfg.autoSyncOnSave === 'boolean') return cfg.autoSyncOnSave;
     return vscode.workspace.getConfiguration().get<boolean>('mpyWorkbench.autoSyncOnSave', false);
@@ -273,14 +226,22 @@ export function activate(context: vscode.ExtensionContext) {
 
   /** Context keys that check off the "Get Started" walkthrough steps. */
   async function updateSetupContext(): Promise<void> {
+    let mpremoteReady = false;
     try {
       const py = await describePython(vscode.workspace.workspaceFolders?.[0]);
-      await vscode.commands.executeCommand("setContext", "mpyWorkbench.mpremoteReady", py.runs && !!py.mpremoteVersion);
-    } catch {
-      await vscode.commands.executeCommand("setContext", "mpyWorkbench.mpremoteReady", false);
-    }
-    await vscode.commands.executeCommand("setContext", "mpyWorkbench.initialized", await isLocalSyncInitialized());
+      mpremoteReady = py.runs && !!py.mpremoteVersion;
+    } catch { /* no usable Python */ }
+    await vscode.commands.executeCommand("setContext", "mpyWorkbench.mpremoteReady", mpremoteReady);
+    // Rows at the top of Files: Install mpremote / Choose Python
+    tree.setSetupState({ mpremoteReady });
+    void refreshAutoSyncStatus();
   }
+  context.subscriptions.push(vscode.commands.registerCommand("mpyWorkbench.installMpremote", async () => {
+    const py = await describePython(vscode.workspace.workspaceFolders?.[0]);
+    await installMpremote(py.path);
+    clearPythonCache();
+    await updateSetupContext();
+  }));
   context.subscriptions.push(
     vscode.commands.registerCommand("mpyWorkbench.showWelcome", () =>
       vscode.commands.executeCommand("workbench.action.openWalkthrough", `${context.extension.id}#gettingStarted`, false)),
@@ -314,27 +275,30 @@ export function activate(context: vscode.ExtensionContext) {
   }
   const actionsTree = new ActionsTree();
   const actionsView = vscode.window.createTreeView("mpyWorkbenchActionsView", { treeDataProvider: actionsTree });
-  const syncTree = new SyncTree();
+  const syncTree = new SyncTree(async () => { const ws = vscode.workspace.workspaceFolders?.[0]; return !!ws && await workspaceAutoSyncEnabled(ws.uri.fsPath); });
   const syncView = vscode.window.createTreeView("mpyWorkbenchSyncView", { treeDataProvider: syncTree });
 
   let lastLocalOnlyNotice = 0;
 
-  // Status bar item to show workspace auto-sync state
-  const autoSyncStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  autoSyncStatus.command = 'mpyWorkbench.toggleWorkspaceAutoSync';
-  autoSyncStatus.tooltip = 'Toggle workspace Auto-Sync on Save';
-  context.subscriptions.push(autoSyncStatus);
+  // One status bar item for the board: port, what it is doing and how auto-sync went.
+  // Clicking it opens a menu with the usual next actions (boardStatus.ts).
+  const boardStatus = vscode.window.createStatusBarItem("mpyWorkbench.board", vscode.StatusBarAlignment.Right, 100);
+  boardStatus.name = "MPY Workbench Board";
+  boardStatus.command = "mpyWorkbench.boardMenu";
+  context.subscriptions.push(boardStatus);
   // Two dots that show whether the last save reached the board (#41)
   const syncIndicator = new SyncIndicator();
   context.subscriptions.push(syncIndicator.onDidChange(() => { void refreshAutoSyncStatus(); }));
-
-  // Status bar item for canceling all tasks
-  const cancelTasksStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
-  cancelTasksStatus.command = 'mpyWorkbench.cancelAllTasks';
-  cancelTasksStatus.tooltip = 'Cancel all running tasks';
-  cancelTasksStatus.text = 'MPY: Cancel';
-  cancelTasksStatus.color = new vscode.ThemeColor('statusBarItem.warningForeground');
-  context.subscriptions.push(cancelTasksStatus);
+  // Operations with the board waiting or running (withAutoSuspend): shown as a spinner
+  let opsInFlight = 0;
+  // Follow what the board link is doing (idle, running a program, REPL)
+  const followLink = (l: { onMode(cb: (m: string) => void): { dispose(): void } }) => {
+    context.subscriptions.push(l.onMode(() => { void refreshAutoSyncStatus(); }));
+    void refreshAutoSyncStatus();
+  };
+  context.subscriptions.push(mp.onBoardLinkCreated(l => followLink(l)));
+  const openLink = mp.currentBoardLink();
+  if (openLink) followLink(openLink);
 
   // Files whose auto-upload failed (usually because a running program holds the
   // port). They are uploaded before the next "Run file", after "Stop", or with
@@ -368,7 +332,7 @@ export function activate(context: vscode.ExtensionContext) {
       return at ? [{ localPath: at.localPath, devicePath: at.devicePath, rel }] : [];
     });
     const files = (n: number) => n === 1 ? "1 file" : `${n} files`;
-    const autoSync = await isLocalSyncInitialized() && await workspaceAutoSyncEnabled(ws.uri.fsPath);
+    const autoSync = await workspaceAutoSyncEnabled(ws.uri.fsPath);
     const plan = planOnConnect(s, autoSync, rel => { const at = tree.locate(rel); return !!at && pending.has(at.devicePath); });
     if (plan.auto.length > 0) {
       log.info(`Board connected: uploading ${plan.auto.length} file(s) saved while it was away:`, plan.auto);
@@ -401,6 +365,7 @@ export function activate(context: vscode.ExtensionContext) {
     pendingStatus.show();
   };
   context.subscriptions.push(pending.onDidChange(refreshPendingStatus));
+  context.subscriptions.push(pending.onDidChange(() => { void refreshAutoSyncStatus(); }));
   refreshPendingStatus();
 
   /** Upload pending files. `manual` reports failures; automatic flushes stay quiet about them. */
@@ -437,58 +402,62 @@ export function activate(context: vscode.ExtensionContext) {
     }
   }
 
+  /** Current state shown by the board item and its menu. */
+  async function currentBoardState(): Promise<BoardState> {
+    const connect = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto");
+    const port = connect && connect !== "auto" ? connect.replace(/^serial:\/\//, "") : undefined;
+    const ws = vscode.workspace.workspaceFolders?.[0];
+    const hasFolder = !!ws;
+    const autoSync = !!ws && await workspaceAutoSyncEnabled(ws.uri.fsPath);
+    const linkEnabled = mp.boardLinkEnabled();
+    const link = mp.currentBoardLink();
+    const mode: BoardMode = linkEnabled && link && link.port === port ? link.mode : undefined;
+    return { port, mode, linkEnabled, hasFolder, autoSync, sync: syncIndicator.view(), busy: opsInFlight, pending: pending.size };
+  }
+
   async function refreshAutoSyncStatus() {
     try {
-      const ws = vscode.workspace.workspaceFolders?.[0];
-      if (!ws) {
-        autoSyncStatus.hide();
-        cancelTasksStatus.hide();
-        return;
-      }
-      if (!(await isLocalSyncInitialized())) {
-        autoSyncStatus.hide();
-        cancelTasksStatus.hide();
-        return;
-      }
-      const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath);
-      if (enabled) {
-        const v = syncIndicator.view();
-        autoSyncStatus.text = `${v.dots} MPY: AutoSync ON`;
-        autoSyncStatus.tooltip = `${v.detail}\nClick to turn Auto-Sync on Save off.`;
-        autoSyncStatus.color = v.state === 'syncing' ? new vscode.ThemeColor('charts.yellow')
-          : v.state === 'error' ? new vscode.ThemeColor('statusBarItem.errorForeground') : undefined;
-        autoSyncStatus.backgroundColor = v.state === 'error' ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
-      } else {
-        syncIndicator.reset();
-        autoSyncStatus.text = 'MPY: AutoSync OFF';
-        autoSyncStatus.tooltip = 'Click to turn Auto-Sync on Save on.';
-        autoSyncStatus.color = new vscode.ThemeColor('statusBarItem.warningForeground');
-        autoSyncStatus.backgroundColor = undefined;
-      }
-      autoSyncStatus.show();
-      cancelTasksStatus.show();
+      const st = await currentBoardState();
+      if (!st.autoSync) syncIndicator.reset();
+      const v = boardStatusView(st);
+      boardStatus.text = v.text;
+      boardStatus.tooltip = v.tooltip;
+      boardStatus.color = v.tone === "syncing" ? new vscode.ThemeColor("charts.yellow")
+        : v.tone === "error" ? new vscode.ThemeColor("statusBarItem.errorForeground")
+        : v.tone === "warning" ? new vscode.ThemeColor("statusBarItem.warningForeground") : undefined;
+      boardStatus.backgroundColor = v.tone === "error" ? new vscode.ThemeColor("statusBarItem.errorBackground")
+        : v.tone === "warning" ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
+      boardStatus.show();
+      void vscode.commands.executeCommand("setContext", "mpyWorkbench.running", st.mode === "run");
+      void vscode.commands.executeCommand("setContext", "mpyWorkbench.autoSync", st.autoSync);
     } catch (e) {
-      autoSyncStatus.hide();
-      cancelTasksStatus.hide();
+      log.warn("Board status refresh failed:", e);
     }
   }
 
-  // Watch for workspace config changes in .mpystudio/config.json to update the status
+  context.subscriptions.push(vscode.commands.registerCommand("mpyWorkbench.boardMenu", async () => {
+    const items = boardMenuItems(await currentBoardState());
+    type Pick = vscode.QuickPickItem & { command?: string };
+    const picks: Pick[] = items.map(i => "separator" in i
+      ? { label: i.separator, kind: vscode.QuickPickItemKind.Separator }
+      : { label: i.label, description: i.description, command: i.command });
+    const chosen = await vscode.window.showQuickPick(picks, { placeHolder: "MPY Workbench: board actions" });
+    if (chosen?.command) await vscode.commands.executeCommand(chosen.command);
+  }));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
+    if (e.affectsConfiguration("mpyWorkbench")) void refreshAutoSyncStatus();
+  }));
+
+  // An older version's .mpy-workbench/config.json can still set auto-sync
   if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
     const wsPath = vscode.workspace.workspaceFolders[0].uri.fsPath;
-    const cfgGlob = new vscode.RelativePattern(wsPath, '.mpystudio/config.json');
-    const watcher = vscode.workspace.createFileSystemWatcher(cfgGlob);
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(wsPath, `${MPY_WORKBENCH_DIR}/${MPY_CONFIG_FILE}`));
     watcher.onDidChange(refreshAutoSyncStatus);
     watcher.onDidCreate(refreshAutoSyncStatus);
     watcher.onDidDelete(refreshAutoSyncStatus);
     context.subscriptions.push(watcher);
-    const manifestGlob = new vscode.RelativePattern(wsPath, `${MPY_WORKBENCH_DIR}/${MPY_MANIFEST_FILE}`);
-    const manifestWatcher = vscode.workspace.createFileSystemWatcher(manifestGlob);
-    manifestWatcher.onDidCreate(refreshAutoSyncStatus);
-    manifestWatcher.onDidChange(refreshAutoSyncStatus);
-    manifestWatcher.onDidDelete(refreshAutoSyncStatus);
-    context.subscriptions.push(manifestWatcher);
   }
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => { void refreshAutoSyncStatus(); }));
 
   // Initialize status bar on activation
   refreshAutoSyncStatus();
@@ -523,18 +492,30 @@ export function activate(context: vscode.ExtensionContext) {
    * open the port at the same time (Save All with auto-sync started them in parallel).
    * An operation that hangs only holds the queue for OP_QUEUE_WAIT_MS.
    */
+  /** Counts the operation while it waits or runs, for the spinner in the board item. */
+  async function trackBusy<T>(fn: () => Promise<T>): Promise<T> {
+    opsInFlight++;
+    if (opsInFlight === 1) void refreshAutoSyncStatus();
+    try {
+      return await fn();
+    } finally {
+      opsInFlight = Math.max(0, opsInFlight - 1);
+      if (opsInFlight === 0) void refreshAutoSyncStatus();
+    }
+  }
+
   async function withAutoSuspend<T>(fn: () => Promise<T>): Promise<T> {
     const enabled = vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.serialAutoSuspend", true);
     // Optionally stop a program started with "Run file" so it releases the port
     await autoStopIfEnabled();
     // With auto-suspend disabled, run without ensureIdle/REPL juggling
-    if (!enabled) return await fn();
+    if (!enabled) return await trackBusy(fn);
     // A view action skips only the ensureIdle probe: an open REPL holds the port,
     // so it is always disconnected first and reconnected afterwards.
     const skipIdle = skipIdleOnce;
     skipIdleOnce = false;
     const previous = opQueue.catch(() => {});
-    const op = Promise.race([previous, new Promise(r => setTimeout(r, OP_QUEUE_WAIT_MS))]).then(async () => {
+    const op = trackBusy(() => Promise.race([previous, new Promise(r => setTimeout(r, OP_QUEUE_WAIT_MS))]).then(async () => {
       const wasOpen = isReplOpen();
       if (wasOpen) await disconnectReplTerminal();
       try {
@@ -543,7 +524,7 @@ export function activate(context: vscode.ExtensionContext) {
       } finally {
         if (wasOpen) await restartReplInExistingTerminal();
       }
-    });
+    }));
     opQueue = op;
     return op as Promise<T>;
   }
@@ -640,55 +621,35 @@ export function activate(context: vscode.ExtensionContext) {
       // Clear cache and force next listing to come from device
       tree.refreshAll();
     }),
-    vscode.commands.registerCommand("mpyWorkbench.initializeWorkspace", async () => {
+    vscode.commands.registerCommand("mpyWorkbench.editMpyIgnore", async () => {
       try {
         const ws = getWorkspaceFolder();
-        const initialized = await isLocalSyncInitialized();
-        if (initialized) {
-          const choice = await vscode.window.showWarningMessage(
-            "De-initialize will remove the .mpy-workbench folder and sync state. Continue?",
-            { modal: true },
-            "De-initialize",
-            "Cancel"
-          );
-          if (choice !== "De-initialize") return;
-          await fs.rm(path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR), { recursive: true, force: true });
-          vscode.window.showInformationMessage("Workspace de-initialized.");
-          await refreshAutoSyncStatus();
-          syncTree.refreshTree();
-          void updateSetupContext();
-          return;
-        }
-        await initializeWorkspaceFiles(ws);
-        void updateSetupContext();
+        await ensureWorkbenchIgnoreFile(ws.uri.fsPath);
+        await vscode.window.showTextDocument(vscode.Uri.file(path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR, ".mpyignore")));
       } catch (e: any) {
-        vscode.window.showErrorMessage(e?.message || "Failed to initialize workspace");
+        vscode.window.showErrorMessage(e?.message || "Failed to open .mpyignore");
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.rebuildManifest", async () => {
+    vscode.commands.registerCommand("mpyWorkbench.removeWorkspaceFiles", async () => {
       try {
-        log.debug("Starting manual manifest rebuild...");
-        const ws = vscode.workspace.workspaceFolders?.[0];
-        if (!ws) {
-          vscode.window.showErrorMessage("No workspace folder open");
+        const ws = getWorkspaceFolder();
+        const dir = path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR);
+        try { await fs.access(dir); } catch {
+          vscode.window.showInformationMessage("This folder has no .mpy-workbench folder.");
           return;
         }
-        if (!(await ensureInitializedOrAsk(ws))) return;
-
-        // Ensure directories exist
-        await ensureWorkbenchIgnoreFile(ws.uri.fsPath);
-
-        // Rebuild manifest
-        const matcher = await createIgnoreMatcher(ws.uri.fsPath);
-        const newManifest = await buildManifest(getSyncRoot(ws), matcher);
-        const manifestPath = path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR, MPY_MANIFEST_FILE);
-        await saveManifest(manifestPath, newManifest);
-
-        log.debug("Manifest rebuild completed");
-        vscode.window.showInformationMessage(`Manifest rebuilt successfully (${Object.keys(newManifest.files).length} files)`);
-      } catch (error: any) {
-        log.error("Manifest rebuild failed:", error);
-        vscode.window.showErrorMessage(`Manifest rebuild failed: ${error?.message || error}`);
+        const choice = await vscode.window.showWarningMessage(
+          "Remove the .mpy-workbench folder from this project?",
+          { modal: true, detail: "It holds your .mpyignore rules and settings from older versions. Auto-sync is kept by VS Code and is not affected." },
+          "Remove"
+        );
+        if (choice !== "Remove") return;
+        await fs.rm(dir, { recursive: true, force: true });
+        vscode.window.showInformationMessage("Removed .mpy-workbench.");
+        await refreshAutoSyncStatus();
+        tree.refreshAll();
+      } catch (e: any) {
+        vscode.window.showErrorMessage(e?.message || "Failed to remove .mpy-workbench");
       }
     }),
     vscode.commands.registerCommand("mpyWorkbench.cancelAllTasks", async () => {
@@ -700,6 +661,8 @@ export function activate(context: vscode.ExtensionContext) {
 
         // Clear the operation queue by resetting it
         opQueue = Promise.resolve();
+        opsInFlight = 0;
+        void refreshAutoSyncStatus();
 
         vscode.window.showInformationMessage("All tasks have been canceled");
         log.debug("All tasks canceled successfully");
@@ -836,7 +799,6 @@ export function activate(context: vscode.ExtensionContext) {
         }
         const ws = vscode.workspace.workspaceFolders?.[0];
         if (!ws) { vscode.window.showErrorMessage("No workspace folder open"); return; }
-        if (!(await ensureInitializedOrAsk(ws))) return;
 
         const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
         const matcher2 = await createIgnoreMatcher(ws.uri.fsPath);
@@ -925,11 +887,6 @@ export function activate(context: vscode.ExtensionContext) {
             progress.report({ increment: 100 - last, message: summary });
           });
         });
-
-        // Save manifest locally only (no device manifest to avoid .mpy-workbench folder on board)
-        const manifestPath = path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR, MPY_MANIFEST_FILE);
-        await saveManifest(manifestPath, man);
-        log.debug(`syncBaseline: ✓ Manifest saved locally: ${manifestPath}`);
 
         vscode.window.showInformationMessage(`Board: Sync all files (Local → Board) completed${summary ? ` (${summary})` : ""}`);
         // Clear any diff/local-only markers after successful sync-all
@@ -1467,16 +1424,11 @@ export function activate(context: vscode.ExtensionContext) {
    */
   /**
    * Board path an auto-sync save of `doc` goes to, or undefined when auto-sync does
-   * not apply (project not initialized, auto-sync off, outside localRoot, ignored).
+   * not apply (auto-sync off, outside localRoot, ignored).
    */
   async function autoSyncTarget(doc: vscode.TextDocument, notice = false): Promise<string | undefined> {
     const ws = vscode.workspace.getWorkspaceFolder(doc.uri);
     if (!ws) return undefined;
-    // Only create .mpy-workbench directory if workspace is initialized
-    const initialized = await isLocalSyncInitialized();
-    if (!initialized) return undefined;
-    // ensure project config folder exists
-    await ensureMpyWorkbenchDir(ws.uri.fsPath);
     const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath);
     if (!enabled) {
       const now = Date.now();
@@ -1680,11 +1632,9 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(vscode.commands.registerCommand('mpyWorkbench.toggleWorkspaceAutoSync', async () => {
     try {
       const ws = getWorkspaceFolder();
-      const cfg = await readWorkspaceConfig(ws.uri.fsPath);
-      const current = !!cfg.autoSyncOnSave;
-      cfg.autoSyncOnSave = !current;
-      await writeWorkspaceConfig(ws.uri.fsPath, cfg);
-      vscode.window.showInformationMessage(`Workspace auto-sync on save is now ${cfg.autoSyncOnSave ? 'ENABLED' : 'DISABLED'}`);
+      const next = !(await workspaceAutoSyncEnabled(ws.uri.fsPath));
+      await context.workspaceState.update(AUTO_SYNC_KEY, next);
+      vscode.window.setStatusBarMessage(`Board: auto-sync on save ${next ? 'on' : 'off'} for this folder`, 4000);
   try { await refreshAutoSyncStatus(); } catch {}
       setTimeout(() => syncTree.refreshTree(), 0);
     } catch (e) {

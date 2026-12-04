@@ -95,7 +95,8 @@
         {
           "id": "mpyWorkbenchActionsView",
           "name": "Board Actions",
-          "icon": "$(tools)"
+          "icon": "$(tools)",
+          "when": "config.mpyWorkbench.showActionViews"
         },
         {
           "id": "mpyWorkbenchSyncView",
@@ -110,11 +111,6 @@
         "title": "Refresh",
         "category": "MPY Workbench",
         "icon": "$(refresh)"
-      },
-      {
-        "command": "mpyWorkbench.initializeWorkspace",
-        "title": "Initialize Workspace",
-        "category": "MPY Workbench"
       },
       {
         "command": "mpyWorkbench.openFile",
@@ -182,13 +178,19 @@
         "command": "mpyWorkbench.runActiveFile",
         "title": "Run file",
         "category": "MPY Workbench",
-        "icon": "$(play)"
+        "icon": {
+          "light": "./media/run-green.svg",
+          "dark": "./media/run-green.svg"
+        }
       },
       {
         "command": "mpyWorkbench.stop",
         "title": "Stop (Ctrl-C/A/D)",
         "category": "MPY Workbench",
-        "icon": "$(debug-stop)"
+        "icon": {
+          "light": "./media/stop-red.svg",
+          "dark": "./media/stop-red.svg"
+        }
       },
       {
         "command": "mpyWorkbench.softReset",
@@ -356,6 +358,28 @@
         "category": "MPY Workbench",
         "title": "Compare with Board",
         "icon": "$(diff)"
+      },
+      {
+        "command": "mpyWorkbench.boardMenu",
+        "title": "Board Menu",
+        "category": "MPY Workbench",
+        "icon": "$(circuit-board)"
+      },
+      {
+        "command": "mpyWorkbench.installMpremote",
+        "title": "Install mpremote",
+        "category": "MPY Workbench"
+      },
+      {
+        "command": "mpyWorkbench.editMpyIgnore",
+        "title": "Edit .mpyignore (files not uploaded)",
+        "category": "MPY Workbench",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "mpyWorkbench.removeWorkspaceFiles",
+        "title": "Remove .mpy-workbench Folder from This Project",
+        "category": "MPY Workbench"
       }
     ],
     "menus": {
@@ -363,17 +387,12 @@
         {
           "command": "mpyWorkbench.refresh",
           "when": "view == mpyWorkbenchFsView",
-          "group": "navigation@0"
-        },
-        {
-          "command": "mpyWorkbench.syncBaseline",
-          "when": "view == mpyWorkbenchFsView",
-          "group": "navigation@1"
+          "group": "navigation@5"
         },
         {
           "command": "mpyWorkbench.pickPort",
           "when": "view == mpyWorkbenchFsView",
-          "group": "navigation@2"
+          "group": "navigation@6"
         },
         {
           "submenu": "mpyWorkbench.boardFilesMenu",
@@ -515,6 +534,30 @@
         {
           "command": "mpyWorkbench.compareWithBoard",
           "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.runFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.syncBaselineFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.syncBaselineFromBoardFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.runActiveFileFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.openReplFromView",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.deleteAllBoardFromView",
+          "when": "false"
         }
       ],
       "mpyWorkbench.boardFilesMenu": [
@@ -527,16 +570,35 @@
           "group": "0_create@1"
         },
         {
-          "command": "mpyWorkbench.syncBaseline",
-          "group": "1_sync@0"
-        },
-        {
-          "command": "mpyWorkbench.syncBaselineFromBoard",
-          "group": "1_sync@1"
-        },
-        {
           "command": "mpyWorkbench.refresh",
-          "group": "2_view@0"
+          "group": "3_view@0"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "mpyWorkbench.runActiveFile",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort && !mpyWorkbench.running",
+          "group": "navigation@0"
+        },
+        {
+          "command": "mpyWorkbench.stop",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort && (mpyWorkbench.running || !config.mpyWorkbench.boardLink)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "mpyWorkbench.openRepl",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort",
+          "group": "navigation@2"
+        },
+        {
+          "command": "mpyWorkbench.softReset",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort",
+          "group": "navigation@3"
+        },
+        {
+          "command": "mpyWorkbench.serialSendCtrlC",
+          "when": "resourceLangId == python && mpyWorkbench.hasPort",
+          "group": "navigation@4"
         }
       ]
     },
@@ -547,7 +609,7 @@
         "mpyWorkbench.autoSyncOnSave": {
           "type": "boolean",
           "default": false,
-          "description": "Auto-sync on save: when enabled, saving a local file also uploads it to the board; when disabled, only saves locally. Per-workspace override available in .mpy-workbench/config.json."
+          "description": "Upload files to the board when you save them, in folders where you have not switched it yourself. Off by default, so opening another project never uploads anything. Each folder remembers its own choice (switch it from the Files view title or the board item in the status bar)."
         },
         "mpyWorkbench.connect": {
           "type": "string",
@@ -615,6 +677,11 @@
           "type": "boolean",
           "default": false,
           "description": "Automatically stop a program started with \"Run file\" (Ctrl-C) before uploads, auto-sync on save, Run file, Stop and Soft reset, so the serial port is free. When disabled, stop the program yourself first (Thonny-style)."
+        },
+        "mpyWorkbench.showActionViews": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the old Board Actions view. Its actions are also in the editor title, the Files view ☰ menu and the board item in the status bar."
         }
       }
     },
@@ -678,14 +745,14 @@
             ]
           },
           {
-            "id": "init",
-            "title": "Initialize the workspace",
-            "description": "Set up the folder so MPY Workbench can keep it in sync with the board.\n[Initialize Workspace](command:mpyWorkbench.initializeWorkspace)",
+            "id": "autosync",
+            "title": "Upload on save (optional)",
+            "description": "Turn on auto-sync in this folder and every file you save is copied to the board. It is off in each folder until you turn it on.\n[Turn on auto-sync](command:mpyWorkbench.toggleWorkspaceAutoSync)",
             "media": {
               "markdown": "media/walkthrough/init.md"
             },
             "completionEvents": [
-              "onContext:mpyWorkbench.initialized"
+              "onContext:mpyWorkbench.autoSync"
             ]
           },
           {

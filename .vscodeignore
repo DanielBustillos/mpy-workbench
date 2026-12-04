@@ -19,3 +19,6 @@ dist/**/*.map
 
 # README GIFs are loaded from GitHub, no need to ship them
 assets/**
+
+# Detailed guide: read on GitHub
+docs/**

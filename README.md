@@ -23,196 +23,36 @@
 
 ## Why MPY Workbench?
 
-Most MicroPython tools make you think about two places: your files here, and a copy on the board that you keep sending things to. MPY Workbench keeps them as one. You work on your project like any local folder, and the board follows.
+Your project and the board stay as one folder. You work locally, and the board follows.
 
-- **🔄 Save is all it takes.** With auto-sync on, every `Ctrl+S` puts the file on the board. If your program is running, it stops, uploads and runs again in about half a second.
-- **📂 One view, both places.** The **Files** view shows your project with a mark next to each file: ✓ same on the board, ↑ not uploaded yet, ≠ different, ↓ only on the board. Compare any file with the board's copy in a diff.
-- **🔌 Unplugged? Keep working.** Edit without the board. When you connect it again, what you saved meanwhile goes up on its own (with auto-sync on), and anything else is offered, never overwritten.
-- **⚡ Press F5, it runs on the board.** Saved, uploaded if it changed, and run as `__main__`. `Cmd+F2` / `Ctrl+F2` stops it. Just like Thonny.
-- **🧰 Real VS Code.** Your editor, extensions, Git, Copilot and themes, with no separate IDE to switch to.
+- **🔄 Save is all it takes.** With auto-sync on, `Ctrl+S` puts the file on the board. A running program restarts with the new version in about half a second.
+- **📂 See what's on the board.** The **Files** view marks each file: ✓ same, ↑ not uploaded yet, ≠ different, ↓ only on the board.
+- **🔌 Work without the board.** Plug it back in and it catches up. Nothing is overwritten without asking.
+- **⚡ `F5` runs, `Cmd+F2` / `Ctrl+F2` stops.** Just like Thonny, in real VS Code.
 
-| | The usual way | With MPY Workbench |
-|---|---|---|
-| Change a file | Save, then copy it to the board | Save |
-| Try the change | Stop the program, upload, run again | Save (it restarts on its own) |
-| Know what's on the board | List the board, compare by hand | Look at the marks in **Files** |
-| Worked without the board | Remember what changed and copy it | Plug it in: it catches up |
-| Git, extensions, Copilot | On your files, not on the board's | On your files, which are the board's |
+## Get started
 
-<!-- TODO: add a short GIF here: edit, Ctrl+S, the program restarts on the board, the mark turns ✓. -->
+1. Install mpremote 1.26 or newer: `pip install -U mpremote`
+2. Plug in your board and click **MPY: Select board** in the status bar.
+3. Open your project folder and a `.py` file.
+4. Press `F5`. 🎉
+
+For a guided tour, run **MPY Workbench: Get Started**.
 
 ## How it compares
 
-Two other VS Code extensions work with MicroPython boards. Both are good at things MPY Workbench doesn't do, so pick the one that fits how you work.
-
 | | MPY Workbench | [MicroPico](https://marketplace.visualstudio.com/items?itemName=paulober.pico-w-go) | [Pymakr 2](https://marketplace.visualstudio.com/items?itemName=pycom.pymakr-preview) |
 |---|---|---|---|
-| Made for | Any MicroPython board (tested on ESP32-S3) | Raspberry Pi Pico; ESP32 and others experimental | Pycom boards |
+| Made for | Any MicroPython board (tested on ESP32) | Raspberry Pi Pico; ESP32 experimental | Pycom boards |
 | Last update | December 2026 | November 2026 | September 2022 |
-| Saving uploads the file | ✅ (auto-sync) | — (upload command) | ✅ (development mode) |
-| Saving restarts the running program | ✅ the file you ran with F5 | — | ✅ restarts `main.py` (development mode) |
-| Each file marked as same, changed here, different or only on the board | ✅ | — | — |
-| Compare a file with the board's copy side by side | ✅ | — | — |
-| Catches up when you plug the board back in | ✅ | — | — |
-| Browse the board's files | ✅ (Files view) | ✅ (virtual workspace) | ✅ (device file explorer) |
-| Auto-completion for MicroPython modules | — (add [micropython-stubs](https://github.com/Josverl/micropython-stubs) yourself) | ✅ built in | — |
-| Device manager (Wi-Fi, mip packages) | — | ✅ Pico W, experimental | — |
+| Saving uploads and restarts | ✅ | — | ✅ (development mode) |
+| Marks and diff against the board | ✅ | — | — |
+| Auto-completion built in | — | ✅ | — |
 
-— means the extension's own documentation doesn't mention it. Based on each extension's README and Marketplace page in December 2026. If something here is wrong or out of date, please [open an issue](https://github.com/DanielBustillos/mpy-workbench/issues).
+— means its documentation doesn't mention it (December 2026). Something wrong? [Open an issue](https://github.com/DanielBustillos/mpy-workbench/issues).
 
-## Get started in 2 minutes
+## Learn more
 
-1. **Install mpremote** (version 1.26 or newer):
-   ```bash
-   pip install -U mpremote
-   ```
-2. **Plug in your board** and pick its serial port from **Board Actions** (or `MPY Workbench: Select Serial Port`).
-3. **Open your project folder** and click **Initialize Workspace** (in Sync Utilities, or when asked). This creates a small `.mpy-workbench/` folder.
-4. **Open a `.py` file and press `F5`.** 🎉
+The [full guide](https://github.com/DanielBustillos/mpy-workbench/blob/main/docs/GUIDE.md) covers the status bar, sync, the MPY Board terminal, [settings](https://github.com/DanielBustillos/mpy-workbench/blob/main/docs/GUIDE.md#configuration) and [troubleshooting](https://github.com/DanielBustillos/mpy-workbench/blob/main/docs/GUIDE.md#troubleshooting). Something not working? Run **MPY Workbench: Show Log** and [open an issue](https://github.com/DanielBustillos/mpy-workbench/issues).
 
-Prefer a guided tour? Run **`MPY Workbench: Get Started`**. It walks you through each step and checks them off on its own.
-
-## Features
-
-### Run and stop like Thonny
-
-| Shortcut | Action |
-|---|---|
-| `F5` | Run the active Python file on the board |
-| `Cmd+F2` (macOS) / `Ctrl+F2` | Stop the running program |
-
-- If the board copy is missing or differs from your local file, it asks first: **Upload and Run** or **Run Board Version**.
-- `if __name__ == "__main__":` blocks run, and tracebacks name your file.
-- Starting a new run stops the previous one automatically.
-- **Saving restarts a running program**: while a program started with Run file is running, saving (with auto-sync on) stops it, uploads what changed and runs it again, about half a second from Ctrl+S to the new version running. When the program has ended or you stopped it, saving only uploads.
-- Shortcuts are active while a serial port is selected. Turn them off with `mpyWorkbench.thonnyShortcuts`.
-
-### Auto-sync on save, with a live indicator
-
-<p align="center">
-  <img src="https://github.com/DanielBustillos/mpy-workbench/blob/main/assets/sync%20new%20files.gif?raw=true" alt="Saving files uploads them to the board" width="820">
-</p>
-
-Turn it on by clicking **MPY: AutoSync** in the status bar. Two dots next to it show what happened to your last save:
-
-| Status bar | Meaning |
-|---|---|
-| `○○ AutoSync ON` | Nothing uploaded yet in this session |
-| `●● AutoSync ON` (yellow) | Uploading… |
-| `●○` → `○●` | Uploaded ✓ The filled dot switches sides on every successful save |
-| `●● AutoSync ON` (red) | Upload failed. Hover for the reason; the file is kept as pending |
-
-**Changes saved while the board is busy** (for example while a program started with **Run file** holds the port) are never lost. They show up as **MPY: N pending** and are uploaded before the next **Run file**, after **Stop**, or when you click the item.
-
-### Files: your project and the board in one view
-
-The **Files** view shows your project's files and the board's in one tree. Each file has a mark that says how it compares with the board, like Git's marks in the Explorer:
-
-| Mark | Meaning |
-|---|---|
-| `✓` | Same on the board |
-| `↑` | Changed here, or not on the board yet |
-| `≠` | Different on the board |
-| `↓` (gray) | Only on the board |
-| dimmed, no mark | Ignored by `.mpyignore` |
-
-- Folders take the color of what needs attention inside them.
-- Hover a file for its buttons: **Compare with Board** (side-by-side diff), **Upload**, **Download**, or **Delete from Board** for files that are only there. Right-click for new files and folders, rename and delete.
-- Marks follow you as you work: a save turns the file to `↑`, and back to `✓` as soon as the upload finishes.
-- With no port selected, a **Select port** row at the top opens the port list.
-- **When you connect**, the extension compares your project with the board. With auto-sync on, what you saved while the board was away is uploaded; anything else is offered in one notification (*Upload* or *Show Files*). Files that differ are never overwritten by themselves.
-
-### Sync utilities
-
-From the **Sync Utilities** view:
-
-- **Initialize Workspace**: sets up the project (creates `.mpy-workbench/`).
-- **Auto-sync on save**: turns auto-sync on or off for this project.
-- **Upload all files (Local → Board)**: uploads every file not listed in `.mpyignore` that differs from the board copy.
-- **Download all files (Board → Local)**: copies the board files that differ to your project, overwriting local copies.
-
-Both compare files by hash first and only transfer what changed, so a second sync takes a second or two. Text files of 4 KB or more are sent compressed when the board's firmware has the `deflate` module (MicroPython 1.21+), about 2 to 2.5 times faster. Binary files (images, `.mpy`) are sent as base64, about twice as fast as before, on any firmware.
-- **Clear Device Files**: deletes every file on the device.
-
-### One terminal, one open connection
-
-The extension keeps the board's serial port open in a single background process (the *board link*) instead of starting `mpremote` for every action. Listing, hashing and checking files take a fraction of the time, and the port is never "in use" by the extension itself.
-
-- **Run file**, its output and the **REPL** share one terminal, **MPY Board**. When the program ends, or you press Ctrl-C, you land in the REPL with the program's variables still there, ready to inspect.
-- Type in the terminal at any time: keys go to the running program (`input()` works) or to the REPL. Multi-line pastes keep their indentation.
-- Uploads and auto-sync work while the REPL is open, without closing it.
-- **MPY Workbench: Release Serial Port** frees the port for another app (Thonny, a serial monitor). The next action opens it again.
-- Turn it off with `mpyWorkbench.boardLink` to go back to one `mpremote` process per action.
-
-### Board control
-
-- **Stop**, **Soft Reset** (Ctrl-C + Ctrl-D) and **Interrupt** from **Board Actions**, with a single status bar message instead of pop-ups.
-
-## Configuration
-
-Settings live under **MPY Workbench** in VS Code settings. The most useful ones:
-
-| Setting | Default | What it does |
-|---|---|---|
-| `mpyWorkbench.connect` | `auto` | Serial port (`auto`, `/dev/ttyUSB0`, `COM3`…) |
-| `mpyWorkbench.autoSyncOnSave` | `false` | Global default for auto-sync. Each project can override it from the status bar |
-| `mpyWorkbench.localRoot` | `""` | Sync only a subfolder (e.g. `device`) with the board root |
-| `mpyWorkbench.rootPath` | `/` | Board folder shown and synced |
-| `mpyWorkbench.autoStopBeforeBoardAction` | `false` | Stop a running program (Ctrl-C) before uploads, sync, Run file, Stop and Soft Reset |
-| `mpyWorkbench.thonnyShortcuts` | `true` | `F5` / `Cmd+F2` shortcuts |
-| `mpyWorkbench.pythonPath` | `""` | Python used to run mpremote. Empty means pick one that has mpremote |
-| `mpyWorkbench.boardLink` | `true` | Keep the port open in one process and use the MPY Board terminal |
-| `mpyWorkbench.debugLogging` | `false` | Detailed logs in the **MPY Workbench** output channel |
-
-<details>
-<summary><b>Project files, subfolders and symlinks</b></summary>
-
-- Per-project settings and the sync manifest live in `.mpy-workbench/` (`config.json`, `esp32sync.json`). Ignore patterns go in `.mpyignore`.
-- With `mpyWorkbench.localRoot` set to `device`, only that folder is mirrored to the board. Docs, tests and tooling stay local, and `.mpyignore` patterns are relative to that folder.
-- Symlinked files and folders are uploaded as real files, so you can link shared libraries into your project. **Download all** never writes through a local symlink, so the originals stay untouched.
-
-</details>
-
-<details>
-<summary><b>Choosing the Python interpreter</b></summary>
-
-The extension looks for a Python that has mpremote, including miniconda, anaconda, miniforge, pyenv and the active conda environment. To pick one yourself, run **`MPY Workbench: Select Python Interpreter`**. It lists the interpreters it found and marks which ones have mpremote.
-
-mpremote older than 1.26 (e.g. 1.24.x) can fail with `path, next_command` on Upload all and Download all. Upgrade with `pip install -U mpremote`.
-
-</details>
-
-<details>
-<summary><b>Restricted Mode (untrusted workspaces)</b></summary>
-
-In an untrusted workspace, `mpyWorkbench.pythonPath`, `mpyWorkbench.connect` and `mpyWorkbench.rootPath` are read only from your user settings, never from the workspace's `.vscode/settings.json`. A cloned repository can't choose which executable or device the extension uses. Trust the workspace to use its own settings.
-
-</details>
-
-## Troubleshooting
-
-| Problem | Try this |
-|---|---|
-| *failed to access … (it may be in use by another program)* | Another app holds the port. Close other serial monitors, or press **Stop**. To let another app use the board, run **MPY Workbench: Release Serial Port**. |
-| *the board is busy running a program* | A program started with **Run file** is running. Press **Stop** or Ctrl-C in the **MPY Board** terminal. Saved changes are kept as pending. |
-| *mpremote not found* | Run **`MPY Workbench: Select Python Interpreter`** or `pip install -U mpremote`. |
-| Files shows no marks, or *Can't read the board* | Check the cable and port, and that no program is running. Then click **Refresh**. |
-| Anything else | Open **`MPY Workbench: Show Log`**, enable `mpyWorkbench.debugLogging`, and [open an issue](https://github.com/DanielBustillos/mpy-workbench/issues) with the log. |
-
-## Roadmap
-
-Tested on **ESP32-S3** and **ESP32-C3**.
-
-- [ ] More boards (RP2040, STM32)
-- [ ] Firmware flashing from VS Code
-- [ ] Full Windows validation (COM ports, file operations and REPL)
-
-## Contributing
-
-MPY Workbench is in active development and used every day in real projects. Bug reports, ideas and pull requests are welcome: [open an issue](https://github.com/DanielBustillos/mpy-workbench/issues) or see the [changelog](https://github.com/DanielBustillos/mpy-workbench/blob/main/CHANGELOG.md) for what's new.
-
-If it saves you time, a ⭐ on [GitHub](https://github.com/DanielBustillos/mpy-workbench) or a review on the [Marketplace](https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench&ssr=false#review-details) helps other people find it.
-
-## License
-
-MIT. See [LICENSE](https://github.com/DanielBustillos/mpy-workbench/blob/main/LICENSE).
+If it saves you time, a ⭐ on [GitHub](https://github.com/DanielBustillos/mpy-workbench) or a [review](https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench&ssr=false#review-details) helps others find it. MIT [license](https://github.com/DanielBustillos/mpy-workbench/blob/main/LICENSE).
