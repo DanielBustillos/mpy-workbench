@@ -45,6 +45,9 @@ import { createHash } from "node:crypto";
 export function activate(context: vscode.ExtensionContext) {
   // Check if mpremote is available
   checkMpremoteAvailability().catch(() => {});
+  // Copies of the large files last uploaded, kept per workspace so that after a
+  // restart a save still sends only what changed
+  mp.setBoardContentStore(path.join((context.storageUri ?? context.globalStorageUri).fsPath, "board-content"));
   // Helper to get workspace folder or throw error
   function getWorkspaceFolder(): vscode.WorkspaceFolder {
     const ws = vscode.workspace.workspaceFolders?.[0];
