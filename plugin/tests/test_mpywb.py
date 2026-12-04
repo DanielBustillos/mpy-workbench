@@ -104,6 +104,19 @@ class McpTest(unittest.TestCase):
             self.assertEqual(t["inputSchema"]["type"], "object")
             for req in t["inputSchema"].get("required", []):
                 self.assertIn(req, t["inputSchema"]["properties"])
+            for name, prop in t["inputSchema"]["properties"].items():
+                self.assertTrue(prop.get("description"), "%s.%s has no description" % (t["name"], name))
+
+    def test_a_traceback_marks_the_run_as_an_error(self):
+        real = tools.tool_run_code
+        try:
+            for err, expected in (("Traceback...\nValueError: boom\n", True), ("", False)):
+                tools.tool_run_code = lambda *a, **k: ("text", {"output": "", "error": err})
+                r = handle({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "run_code", "arguments": {"code": "x", "port": "/dev/x"}}})
+                self.assertIs(r["result"]["isError"], expected)
+                self.assertEqual(r["result"]["content"][0]["text"], "text")
+        finally:
+            tools.tool_run_code = real
 
 
 class NoResetOnOpenTest(unittest.TestCase):

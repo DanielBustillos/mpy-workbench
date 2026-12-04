@@ -56,7 +56,7 @@ TOOLS = [
         "description": "Run a few lines of MicroPython on the board (like typing them in the REPL) and return what they print, e.g. to check a pin, list I2C devices or try an expression.",
         "inputSchema": {
             "type": "object",
-            "properties": {"code": {"type": "string"}, "port": PORT, "timeout": TIMEOUT},
+            "properties": {"code": {"type": "string", "description": "MicroPython code to run on the board."}, "port": PORT, "timeout": TIMEOUT},
             "required": ["code"],
         },
         "annotations": {"destructiveHint": False, "openWorldHint": False},
@@ -125,7 +125,7 @@ TOOLS = [
     {
         "name": "read_file",
         "description": "Read a text file from the board.",
-        "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "port": PORT}, "required": ["path"]},
+        "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "File on the board, e.g. /main.py (the leading / is optional)."}, "port": PORT}, "required": ["path"]},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
 ]
@@ -138,9 +138,11 @@ def call_tool(name, a):
     if name == "board_info":
         return tools.tool_board_info(port)
     if name == "run_file":
-        return tools.tool_run_file(a["path"], port, float(a.get("timeout") or 10), bool(a.get("stop_at_timeout")), a.get("device_path"))[0]
+        text, r = tools.tool_run_file(a["path"], port, float(a.get("timeout") or 10), bool(a.get("stop_at_timeout")), a.get("device_path"))
+        return text, bool(r["error"].strip())  # a traceback marks the call as an error
     if name == "run_code":
-        return tools.tool_run_code(a["code"], port, float(a.get("timeout") or 10))[0]
+        text, r = tools.tool_run_code(a["code"], port, float(a.get("timeout") or 10))
+        return text, bool(r["error"].strip())
     if name == "read_output":
         return tools.tool_read_output(port, float(a.get("seconds") or 3))
     if name == "stop":
@@ -192,6 +194,8 @@ def handle(msg):
         try:
             with contextlib.redirect_stdout(stray):  # stdout belongs to the protocol
                 text, is_error = call_tool(name, args), False
+                if isinstance(text, tuple):
+                    text, is_error = text
         except (BoardError, RuntimeError, KeyError, ValueError) as e:
             text, is_error = str(e), True
         except Exception as e:
