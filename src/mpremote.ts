@@ -2,7 +2,7 @@ import { execFile, ChildProcess } from "node:child_process";
 import * as vscode from "vscode";
 import * as path from "node:path";
 import * as fs from "node:fs";
-import { getPythonPath } from "./pythonInterpreter";
+import { getPythonPath, reportMissingMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
 
 function normalizeConnect(c: string): string {
@@ -187,6 +187,8 @@ export function runMpremote(args: string[], opts: { cwd?: string; retryOnFailure
         if (err) {
           const emsg = String(stderr || err?.message || "");
           const errorStr = emsg.toLowerCase();
+          // "No module named mpremote": show the actionable warning (once per few minutes)
+          reportMissingMpremote(emsg);
 
           // Mark connection as unhealthy on certain errors
           if (port && (errorStr.includes("device not configured") ||

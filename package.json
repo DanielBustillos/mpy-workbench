@@ -306,6 +306,10 @@
         "command": "mpyWorkbench.uploadPending",
         "title": "MPY Workbench: Upload Pending Files",
         "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "mpyWorkbench.selectPython",
+        "title": "MPY Workbench: Select Python Interpreter"
       }
     ],
     "menus": {
@@ -591,7 +595,7 @@
         "mpyWorkbench.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Override Python interpreter path. Leave empty to use VS Code's configured Python interpreter.",
+          "description": "Python interpreter used to run mpremote. Leave empty to pick one automatically (one that has mpremote installed is preferred). Use the 'MPY Workbench: Select Python Interpreter' command to choose from the ones found on this machine.",
           "scope": "machine-overridable"
         },
         "mpyWorkbench.debugLogging": {

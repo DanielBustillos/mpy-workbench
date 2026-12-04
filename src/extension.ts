@@ -15,7 +15,6 @@ import { listDirPyRaw } from "./pyraw";
 import {
   disconnectReplTerminal,
   restartReplInExistingTerminal,
-  checkMpremoteAvailability,
   serialSendCtrlC,
   stop,
   softReset,
@@ -30,7 +29,7 @@ import {
   autoStopIfEnabled,
   clearRunFileTerminalIf
 } from "./mpremoteCommands";
-import { clearPythonCache } from "./pythonInterpreter";
+import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter } from "./pythonInterpreter";
 import { log } from "./logger";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
@@ -430,6 +429,7 @@ export function activate(context: vscode.ExtensionContext) {
     syncView,
     localFilesView,
     vscode.commands.registerCommand("mpyWorkbench.showLog", () => log.show()),
+    vscode.commands.registerCommand("mpyWorkbench.selectPython", () => choosePythonInterpreter()),
     // Workspace settings become effective once the folder is trusted
     vscode.workspace.onDidGrantWorkspaceTrust(() => clearPythonCache()),
     vscode.commands.registerCommand("mpyWorkbench.refresh", () => {

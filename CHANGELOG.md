@@ -1,7 +1,13 @@
 # Cambios
 
-## [0.3.6] - 2026-12-01
+## [0.3.6] - 2026-12-04
+### Corregido
+- **Elección del intérprete de Python**: la extensión podía usar un Python sin mpremote (por ejemplo, el de Homebrew) aunque hubiera otro con mpremote. Ahora prefiere uno que tenga mpremote y también busca en miniconda, anaconda, miniforge, pyenv y el entorno conda activo.
+- **Aviso de mpremote**: salía dos veces y no decía qué Python se estaba usando. Ahora sale una sola vez, muestra la ruta del intérprete y ofrece los botones "Install mpremote" y "Choose Python".
+- **Instalar mpremote**: si pip falla, se muestra el motivo real. Con un Python de Homebrew o del sistema (que no permiten `pip install`), se explica y se sugiere elegir otro.
+
 ### Añadido
+- Comando **"MPY Workbench: Select Python Interpreter"**: lista los Python encontrados, marca cuáles tienen mpremote y guarda la elección en `mpyWorkbench.pythonPath`.
 - **Cambios pendientes de subir (#26)**: si el auto-sync al guardar no puede subir un archivo (por ejemplo, porque un programa lanzado con "Run file" ocupa el puerto), el archivo queda marcado como pendiente en lugar de perderse. La barra de estado muestra "MPY: N pending". Los pendientes se suben solos antes del siguiente "Run file" y después de "Stop", o al momento con el comando "Upload Pending Files" (o haciendo clic en la barra de estado). La lista se conserva al recargar VS Code.
 
 ## [0.3.5] - 2026-11-22
