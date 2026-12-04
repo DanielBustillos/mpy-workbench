@@ -27,6 +27,7 @@ import {
   toDevicePath,
   getSyncRoot,
   autoStopIfEnabled,
+  abortRunFileTerminal,
   clearRunFileTerminalIf
 } from "./mpremoteCommands";
 import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter } from "./pythonInterpreter";
@@ -190,6 +191,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   const tree = new Esp32Tree();
   const view = vscode.window.createTreeView("mpyWorkbenchFsView", { treeDataProvider: tree });
+  tree.onRootStatus = (message) => { view.message = message; };
   const actionsTree = new ActionsTree();
   const actionsView = vscode.window.createTreeView("mpyWorkbenchActionsView", { treeDataProvider: actionsTree });
   const syncTree = new SyncTree();
@@ -309,8 +311,14 @@ export function activate(context: vscode.ExtensionContext) {
 
   let opQueue: Promise<any> = Promise.resolve();
   let listingInProgress = false;
+  // Set by the view wrappers (*FromView) for the command they run. It must be
+  // cleared when that command ends: a flag left set by a command that never calls
+  // withAutoSuspend (Open REPL) leaked into the next, unrelated board operation.
   let skipIdleOnce = false;
-  function setSkipIdleOnce() { skipIdleOnce = true; }
+  async function runSkippingIdle(fn: () => Thenable<unknown>): Promise<void> {
+    skipIdleOnce = true;
+    try { await fn(); } finally { skipIdleOnce = false; }
+  }
   async function ensureIdle(): Promise<void> {
     // Keep this lightweight: do not chain kill/ctrl-c automatically.
     // Optionally perform a quick check to nudge the connection.
@@ -328,17 +336,17 @@ export function activate(context: vscode.ExtensionContext) {
     }
     // Optionally stop a program started with "Run file" so it releases the port
     await autoStopIfEnabled();
-    // If auto-suspend disabled or explicitly skipping for this view action, run without ensureIdle/REPL juggling
-    if (!enabled || skipIdleOnce) {
-      skipIdleOnce = false;
-      try { return await fn(); }
-      finally { }
-    }
+    // With auto-suspend disabled, run without ensureIdle/REPL juggling
+    if (!enabled) return await fn();
+    // A view action skips only the ensureIdle probe: an open REPL holds the port,
+    // so it is always disconnected first and reconnected afterwards.
+    const skipIdle = skipIdleOnce;
+    skipIdleOnce = false;
     opQueue = opQueue.catch(() => {}).then(async () => {
       const wasOpen = isReplOpen();
       if (wasOpen) await disconnectReplTerminal();
       try {
-        await ensureIdle();
+        if (!skipIdle) await ensureIdle();
         return await fn();
       } finally {
         if (wasOpen) await restartReplInExistingTerminal();
@@ -1054,9 +1062,18 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.commands.registerCommand("mpyWorkbench.runActiveFile", async () => {
+      // Like Thonny, running again stops the program started by the previous
+      // "Run file" first, so the port is free for the pending uploads and the run.
+      await abortRunFileTerminal();
       // Make sure the board runs the latest saved code
       await flushPendingUploads(false);
-      await runActiveFile();
+      await runActiveFile({
+        onUploaded: (devicePath) => {
+          pending.remove(devicePath);
+          tree.addNode(devicePath, false);
+          tree.refreshTree();
+        }
+      });
     }),
     vscode.commands.registerCommand("mpyWorkbench.openFile", async (node: Esp32Node) => {
       if (node.kind !== "file") return;
@@ -1214,16 +1231,15 @@ export function activate(context: vscode.ExtensionContext) {
     }),
     // View wrappers: run commands without pre-ops (no kill/Ctrl-C)
     vscode.commands.registerCommand("mpyWorkbench.runFromView", async (cmd: string, ...args: any[]) => {
-      setSkipIdleOnce();
-      try { await vscode.commands.executeCommand(cmd, ...args); } catch (e) {
+      try { await runSkippingIdle(() => vscode.commands.executeCommand(cmd, ...args)); } catch (e) {
         const msg = (e as any)?.message ?? String(e);
   vscode.window.showErrorMessage(`Board command failed: ${msg}`);
       }
     }),
-    vscode.commands.registerCommand("mpyWorkbench.syncBaselineFromView", async () => { setSkipIdleOnce(); await vscode.commands.executeCommand("mpyWorkbench.syncBaseline"); }),
-    vscode.commands.registerCommand("mpyWorkbench.syncBaselineFromBoardFromView", async () => { setSkipIdleOnce(); await vscode.commands.executeCommand("mpyWorkbench.syncBaselineFromBoard"); }),
-    vscode.commands.registerCommand("mpyWorkbench.runActiveFileFromView", async () => { setSkipIdleOnce(); await vscode.commands.executeCommand("mpyWorkbench.runActiveFile"); }),
-    vscode.commands.registerCommand("mpyWorkbench.openReplFromView", async () => { setSkipIdleOnce(); await vscode.commands.executeCommand("mpyWorkbench.openRepl"); }),
+    vscode.commands.registerCommand("mpyWorkbench.syncBaselineFromView", async () => { await runSkippingIdle(() => vscode.commands.executeCommand("mpyWorkbench.syncBaseline")); }),
+    vscode.commands.registerCommand("mpyWorkbench.syncBaselineFromBoardFromView", async () => { await runSkippingIdle(() => vscode.commands.executeCommand("mpyWorkbench.syncBaselineFromBoard")); }),
+    vscode.commands.registerCommand("mpyWorkbench.runActiveFileFromView", async () => { await runSkippingIdle(() => vscode.commands.executeCommand("mpyWorkbench.runActiveFile")); }),
+    vscode.commands.registerCommand("mpyWorkbench.openReplFromView", async () => { await runSkippingIdle(() => vscode.commands.executeCommand("mpyWorkbench.openRepl")); }),
 
     // Context-menu commands of the board Files view. They are declared in package.json
     // and were unregistered by mistake in fbb4a16, which made the menu entries fail

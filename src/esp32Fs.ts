@@ -11,6 +11,11 @@ export class Esp32Tree implements vscode.TreeDataProvider<TreeNode> {
   private _onDidChangeTreeData = new vscode.EventEmitter<TreeNode | undefined | void>();
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
   private rawListOnlyOnce = false;
+  /**
+   * Shows a line in the view about the board itself (reading, empty, unreachable),
+   * so an empty view never looks the same as a board with no files. Set by extension.ts.
+   */
+  onRootStatus?: (message: string | undefined) => void;
 
   refreshTree(): void { this._onDidChangeTreeData.fire(); }
 
@@ -117,18 +122,25 @@ export class Esp32Tree implements vscode.TreeDataProvider<TreeNode> {
   // getChildNodes uses the cache when available
   async getChildNodes(element?: Esp32Node): Promise<(Esp32Node | "no-port")[]> {
     const port = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.connect", "auto");
+    const isRoot = !element;
     if (!port || port === "" || port === "auto") {
+      // The "Select Serial Port" welcome content covers this case
+      if (isRoot) this.onRootStatus?.(undefined);
       return [];
     }
     const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
     const path = element?.path ?? rootPath;
+    const portName = port.replace(/^serial:\/\/?/, "");
     // Allows forcing a re-list once (from the Refresh button)
     const forceList = this.rawListOnlyOnce;
     this.rawListOnlyOnce = false;
     // If this path is cached and no re-list is forced, use the cache
     if (!forceList && this._nodeCache.has(path)) {
-      return this._nodeCache.get(path)!;
+      const cached = this._nodeCache.get(path)!;
+      if (isRoot) this.onRootStatus?.(cached.length === 0 ? "No files on the board." : undefined);
+      return cached;
     }
+    if (isRoot) this.onRootStatus?.(`Reading files from ${portName}…`);
     try {
       let entries: { name: string; isDir: boolean }[] | undefined;
       const usePyRaw = vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.usePyRawList", false);
@@ -235,6 +247,7 @@ export class Esp32Tree implements vscode.TreeDataProvider<TreeNode> {
       nodes.sort((a,b) => (a.kind === b.kind) ? a.name.localeCompare(b.name) : (a.kind === "dir" ? -1 : 1));
       // Cache this directory for incremental updates
       this._nodeCache.set(path, nodes);
+      if (isRoot) this.onRootStatus?.(nodes.length === 0 ? "No files on the board." : undefined);
       return nodes;
     } catch (err: any) {
       // Only show error if it's not a "no port selected" issue
@@ -243,7 +256,13 @@ export class Esp32Tree implements vscode.TreeDataProvider<TreeNode> {
                          errorMessage.includes("serial port") ||
                          errorMessage.includes("auto");
       
-      if (!isPortError && port && port !== "" && port !== "auto") {
+      log.warn(`Could not list ${path} on ${portName}:`, err?.message ?? err);
+      if (isRoot) {
+        // Shown in the view instead of a pop-up
+        this.onRootStatus?.(
+          `Can't read the board on ${portName}. Check that it is plugged in and no program is running (Stop), then Refresh.`
+        );
+      } else if (!isPortError) {
         vscode.window.showErrorMessage(`ESP32 list error at ${path}: ${err?.message ?? String(err)}`);
       }
       return [];

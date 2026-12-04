@@ -9,6 +9,8 @@ import { getPythonPath } from "./pythonInterpreter";
 import { buildCommandLine, detectShellKind } from "./shellQuote";
 import { log } from "./logger";
 import { resolveSyncRoot, syncRelative } from "./syncRoot";
+import { BoardFileInfo, buildBoardRunCode, decideRun } from "./boardRun";
+import { createHash } from "node:crypto";
 
 /** Configured serial port without the optional `serial://` prefix, or undefined for "auto". */
 function getConfiguredDevice(): string | undefined {
@@ -54,18 +56,12 @@ async function writeRawToSerialPort(port: string, data: Buffer): Promise<void> {
   }
 }
 
-/** Converts a local relative path (e.g. "sub/test1.py") to a Python import name (e.g. "sub.test1"). */
-function localRelToImportName(rel: string): string {
-  const normalized = rel.replace(/\\/g, "/");
-  const withoutPy = normalized.replace(/\.py$/i, "");
-  return withoutPy.replace(/\//g, ".");
-}
-
 // Disconnect the ESP32 REPL terminal but leave it open
 export async function disconnectReplTerminal() {
   if (replTerminal) {
     try {
       // For mpremote, send Ctrl-X to exit cleanly
+      log.info("Disconnecting the REPL (Ctrl-X) to free the serial port");
       replTerminal.sendText("\x18", false); // Ctrl-X
       await new Promise(r => setTimeout(r, 200));
     } catch {}
@@ -78,6 +74,7 @@ export async function restartReplInExistingTerminal() {
     // After Ctrl-X mpremote exits but the terminal's shell stays, so the same
     // terminal is reused; a closed terminal is replaced by a new one.
     if (vscode.window.terminals.some(t => t === replTerminal)) {
+      log.info("Reconnecting the REPL in its terminal");
       replTerminal.sendText(await buildReplCommand(), true);
       replTerminal.show(true);
     } else {
@@ -145,7 +142,15 @@ export async function softReset(): Promise<void> {
   });
 }
 
-export async function runActiveFile(): Promise<void> {
+/** Called after "Run file" uploaded the file, so the views can catch up. */
+export type RunFileHooks = { onUploaded?: (devicePath: string) => void };
+
+/**
+ * Runs the active file's copy on the board; it never runs the local file.
+ * If the file is not on the board, or the board copy differs from the saved local
+ * file, it asks before uploading.
+ */
+export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
   const ed = vscode.window.activeTextEditor;
   if (!ed) { vscode.window.showErrorMessage("No active editor"); return; }
   await ed.document.save();
@@ -157,9 +162,20 @@ export async function runActiveFile(): Promise<void> {
   }
 
   const filePath = ed.document.uri.fsPath;
+  const ws = vscode.workspace.workspaceFolders?.[0];
+  const rel = ws ? syncRelative(getSyncRoot(ws), filePath) : undefined;
+  if (!ws || !rel) {
+    vscode.window.showErrorMessage(
+      `Run file: ${path.basename(filePath)} is not in the project folder synced to the board (mpyWorkbench.localRoot), so it has no place on the board.`
+    );
+    return;
+  }
+  const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
+  const devicePath = toDevicePath(rel, rootPath);
 
-  // Optionally stop a program started by a previous "Run file"
-  await autoStopIfEnabled();
+  // Stop the program started by a previous "Run file" (always, not only with
+  // autoStopBeforeBoardAction): running a file replaces the running program.
+  await abortRunFileTerminal();
 
   // If the REPL terminal is open, close it before executing
   if (isReplOpen()) {
@@ -168,35 +184,41 @@ export async function runActiveFile(): Promise<void> {
     await new Promise(r => setTimeout(r, 400));
   }
 
-  let cmd: string;
-  const ws = vscode.workspace.workspaceFolders?.[0];
-  if (!ws) {
-    cmd = await buildMpremoteTerminalCommand(["connect", device, "run", filePath]);
-  } else {
-    const rel = syncRelative(getSyncRoot(ws), filePath);
-    if (!rel) {
-      cmd = await buildMpremoteTerminalCommand(["connect", device, "run", filePath]);
-    } else {
-      const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
-      const devicePath = toDevicePath(rel, rootPath);
-      let onBoard = false;
+  let info: BoardFileInfo;
+  try {
+    info = await mp.boardFileInfo(devicePath);
+  } catch (err: any) {
+    log.error(`Run file: could not check ${devicePath} on the board:`, err);
+    vscode.window.showErrorMessage(
+      `Run file: could not check ${rel} on the board (is a program still running? Stop it first): ${err?.message ?? String(err)}`
+    );
+    return;
+  }
+
+  const localSha = createHash("sha256").update(await fs.readFile(filePath)).digest("hex");
+  const decision = decideRun(info, localSha);
+  if (decision !== "run") {
+    const upload = "Upload and Run";
+    const options = decision === "differs" ? [upload, "Run Board Version"] : [upload];
+    const question = decision === "missing"
+      ? `${rel} is not on the board. Upload it and run it?`
+      : `${rel} on the board is different from your local file. Upload your version and run it?`;
+    const choice = await vscode.window.showWarningMessage(question, { modal: true }, ...options);
+    if (!choice) return;
+    if (choice === upload) {
       try {
-        onBoard = await mp.fileExists(devicePath);
-      } catch {
-        // Connection or serial error: fall back to run
-      }
-      if (onBoard) {
-        const moduleName = localRelToImportName(rel);
-        if (moduleName.includes("..")) {
-          cmd = await buildMpremoteTerminalCommand(["connect", device, "run", filePath]);
-        } else {
-          cmd = await buildMpremoteTerminalCommand(["connect", device, "exec", `import ${moduleName}`]);
-        }
-      } else {
-        cmd = await buildMpremoteTerminalCommand(["connect", device, "run", filePath]);
+        await mp.cpToDevice(filePath, devicePath);
+        log.info(`Run file: uploaded ${rel} to ${devicePath}`);
+        hooks.onUploaded?.(devicePath);
+      } catch (err: any) {
+        log.error(`Run file: upload of ${rel} failed:`, err);
+        vscode.window.showErrorMessage(`Run file: upload of ${rel} failed: ${err?.message ?? String(err)}`);
+        return;
       }
     }
   }
+
+  const cmd = await buildMpremoteTerminalCommand(["connect", device, "exec", buildBoardRunCode(rel, devicePath, rootPath)]);
 
   if (runFileTerminal) {
     const alive = vscode.window.terminals.some(t => t === runFileTerminal);

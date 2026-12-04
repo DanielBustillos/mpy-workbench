@@ -15,7 +15,7 @@
 
 - 📂 Remote file explorer for the device (open, download, upload, rename, delete)
 - 🔄 Two-way sync: compare local files with the device and sync changed files
-- 📝 Create a new file in the Files view and upload it to the board on first save
+- 📝 Create a new file in the Board Files view and upload it to the board on first save
 - 💻 Integrated MicroPython REPL terminal
 - ⏯️ Send commands to the board (stop, soft reset, etc.)
 
