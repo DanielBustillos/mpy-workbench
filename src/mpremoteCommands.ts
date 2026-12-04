@@ -501,6 +501,12 @@ export function isReplOpen(): boolean {
 }
 
 export async function closeReplTerminal() {
+  if (useLink()) {
+    // Leave the REPL; the MPY Board terminal stays for the next run
+    const l = mp.currentBoardLink();
+    if (l?.mode === "repl") await l.raw().catch(() => {});
+    return;
+  }
   if (replTerminal) {
     try {
       replTerminal.dispose();

@@ -5,6 +5,7 @@ import * as vscode from "vscode";
 import * as mp from "./mpremote";
 import { BoardLink } from "./boardLink";
 import { log } from "./logger";
+import { planInput } from "./terminalInput";
 
 const NAME = "MPY Board";
 
@@ -83,13 +84,9 @@ async function onInput(data: string): Promise<void> {
   try {
     const link = await mp.getBoardLink(p);
     wire(link);
-    if (link.mode === "run" || link.mode === "repl") {
-      link.input(data);
-    } else {
-      // Idle: typing opens the REPL, then the key goes to it
-      await link.repl(false);
-      if (data !== "\r") link.input(data);
-    }
+    const plan = planInput(data, link.mode);
+    if (plan.openRepl) await link.repl(false);
+    if (plan.send) link.input(plan.send);
   } catch (e: any) {
     pty?.write(`\n[${String(e?.message ?? e).split("\n")[0]}]\n`);
   }
