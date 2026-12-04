@@ -2,6 +2,7 @@
 
 ## [0.3.9] - 2026-12-04
 ### Mejorado
+- **Guardar y correr (F5) mucho más rápido**: el ciclo "cambio → corriendo en la placa" pasó de 6.8 s a 3.7 s en una ESP32-S3; lo que no es el programa bajó de 4.2 s a 1.3 s. Al guardar ya no se lista toda la placa antes de subir (costaba casi 1 s y crecía con el número de archivos) ni se crea la carpeta en cada subida (solo si falta). F5 ya no revisa la placa en un proceso aparte cuando el archivo se acaba de subir: el programa revisa el hash justo antes de correr y, si la copia de la placa no es la que guardaste, avisa en lugar de correr una versión vieja. F5 sobre un archivo sin guardar, con auto-sync, lo sube y lo corre en una sola llamada a mpremote.
 - **Upload all y Download all mucho más rápidos**: antes abrían uno o dos procesos de mpremote por archivo y por carpeta, y Download all bajaba todo cada vez. Ahora crean todas las carpetas de una vez, comparan los archivos con la placa por su hash y solo copian los que cambiaron, varios por proceso. Medido en una ESP32-S3 con 13 archivos: subir un proyecto nuevo pasó de 12.8 s a 5.6 s; subir o bajar sin cambios, de 11 y 8 s a 1.5 s. Al terminar dice cuántos archivos se copiaron y cuántos ya estaban al día, y si alguno falla lo nombra en lugar de terminar como si nada.
 
 ### Corregido

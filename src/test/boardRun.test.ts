@@ -59,3 +59,12 @@ test("stat result: folder, file, missing, no answer", () => {
   assert.equal(parseStatResult("MPYWB_STAT:missing\n"), null);
   assert.throws(() => parseStatResult("Traceback"), /Unexpected answer/);
 });
+
+test("run code with an expected hash checks the board copy before running", () => {
+  const plain = buildBoardRunCode("/app.py", "app.py");
+  assert.ok(!plain.includes("hashlib"));
+  const guarded = buildBoardRunCode("/app.py", "app.py", SHA.toUpperCase());
+  assert.ok(guarded.includes(`== "${SHA}"`));
+  assert.ok(guarded.includes(` exec(_c, {'__name__': '__main__'})`)); // runs only inside "if _ok:"
+  assert.ok(guarded.includes("is not the file you saved"));
+});

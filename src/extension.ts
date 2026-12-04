@@ -28,7 +28,10 @@ import {
   getSyncRoot,
   autoStopIfEnabled,
   abortRunFileTerminal,
-  clearRunFileTerminalIf
+  clearRunFileTerminalIf,
+  rememberBoardSha,
+  forgetBoardSha,
+  knowsBoardFile
 } from "./mpremoteCommands";
 import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython } from "./pythonInterpreter";
 import { log } from "./logger";
@@ -427,8 +430,10 @@ export function activate(context: vscode.ExtensionContext) {
   }
   async function ensureIdle(): Promise<void> {
     // Keep this lightweight: do not chain kill/ctrl-c automatically.
-    // Optionally perform a quick check to nudge the connection.
-    try { await mp.ls("/"); } catch {}
+    // It used to "nudge" the connection with ls("/"), but that ran `mpremote fs tree`
+    // of the whole board before every operation (each upload clears the tree cache):
+    // ~0.9 s per save on an ESP32-S3, growing with the number of files. The
+    // operation itself reports a busy or missing port.
     if (listingInProgress) {
       const d = vscode.workspace.getConfiguration().get<number>("mpyWorkbench.preListDelayMs", 150);
       if (d > 0) await new Promise(r => setTimeout(r, d));
@@ -505,6 +510,7 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         await withAutoSuspend(() => mp.deleteAny(node.path));
         tree.removeNode(node.path);
+        forgetBoardSha(node.path);
         vscode.window.showInformationMessage(`Successfully deleted ${node.path} from board`);
         return true;
       } catch (err: any) {
@@ -857,11 +863,13 @@ export function activate(context: vscode.ExtensionContext) {
             progress.report({ message: `Comparing ${items.length} files with the board...` });
             let toUpload = items;
             let force = false;
+            const localShas = new Map<string, string>();
             try {
               const boardSha = await mp.boardHashes(items.map(i => i.device));
               const changedItems: typeof items = [];
               for (const i of items) {
                 const sha = createHash("sha256").update(await fs.readFile(i.local)).digest("hex");
+                localShas.set(i.device, sha);
                 if (needsUpload(sha, boardSha.get(i.device))) changedItems.push(i);
               }
               toUpload = changedItems;
@@ -878,6 +886,8 @@ export function activate(context: vscode.ExtensionContext) {
               last = pct;
             }, force);
             for (const i of items) tree.addNode(i.device, false);
+            const failedSet = new Set(result.failed.map(f => f.file));
+            for (const [device, sha] of localShas) if (!failedSet.has(device)) rememberBoardSha(device, sha);
             const sameCount = items.length - toUpload.length + result.upToDate;
             summary = `${toUpload.length - result.upToDate - result.failed.length} uploaded, ${sameCount} already up to date`;
             log.info(`Upload all: ${summary}, ${result.failed.length} failed`);
@@ -1053,17 +1063,26 @@ export function activate(context: vscode.ExtensionContext) {
       // Save here and upload in this command (with auto-sync on) instead of letting
       // the save handler upload in parallel with the board check below.
       const doc = vscode.window.activeTextEditor?.document;
+      let uploadFirst = false;
       if (doc?.isDirty) {
         const key = doc.uri.toString();
         savedByRun.add(key);
         const saved = await doc.save();
         // Normally the save handler already took the mark; never leave it behind
         setTimeout(() => savedByRun.delete(key), 2000);
-        if (saved) await autoUploadSaved(doc, true);
+        // With auto-sync on, upload it in the same mpremote call that runs it (one
+        // process instead of two) when the file is already on the board, so its folder
+        // exists; the first time, upload it on its own (that creates missing folders).
+        if (saved) {
+          const dest = await autoSyncTarget(doc);
+          if (dest && knowsBoardFile(dest)) uploadFirst = true;
+          else if (dest) await autoUploadSaved(doc, true);
+        }
       }
       // Make sure the board runs the latest saved code
       await flushPendingUploads(false);
       await runActiveFile({
+        uploadFirst,
         onUploaded: (devicePath) => {
           pending.remove(devicePath);
           tree.addNode(devicePath, false);
@@ -1190,6 +1209,7 @@ export function activate(context: vscode.ExtensionContext) {
           
           // Delete everything under rootPath
           const result = await withAutoSuspend(() => mp.deleteAllInPath(rootPath));
+          forgetBoardSha();
           
           progress.report({ increment: 80, message: "Verifying deletion..." });
           
@@ -1447,6 +1467,7 @@ export function activate(context: vscode.ExtensionContext) {
         localFilesTree.refreshTree();
       }
       tree.removeNode(oldPath);
+      forgetBoardSha(oldPath);
       tree.addNode(newPath, node.kind === "dir");
       vscode.window.showInformationMessage(`Renamed: ${oldPath} → ${newPath}`);
     })
@@ -1457,39 +1478,50 @@ export function activate(context: vscode.ExtensionContext) {
    * `quiet` (used by Run file) skips the "Board busy" prompt: Run file checks the
    * board copy itself right after and offers to upload it.
    */
-  async function autoUploadSaved(doc: vscode.TextDocument, quiet = false): Promise<void> {
+  /**
+   * Board path an auto-sync save of `doc` goes to, or undefined when auto-sync does
+   * not apply (project not initialized, auto-sync off, outside localRoot, ignored).
+   */
+  async function autoSyncTarget(doc: vscode.TextDocument, notice = false): Promise<string | undefined> {
     const ws = vscode.workspace.getWorkspaceFolder(doc.uri);
-    if (!ws) return;
+    if (!ws) return undefined;
     // Only create .mpy-workbench directory if workspace is initialized
     const initialized = await isLocalSyncInitialized();
-    if (!initialized) return;
+    if (!initialized) return undefined;
     // ensure project config folder exists
-await ensureMpyWorkbenchDir(ws.uri.fsPath);
+    await ensureMpyWorkbenchDir(ws.uri.fsPath);
     const enabled = await workspaceAutoSyncEnabled(ws.uri.fsPath);
     if (!enabled) {
       const now = Date.now();
-      if (now - lastLocalOnlyNotice > 5000) {
+      if (notice && now - lastLocalOnlyNotice > 5000) {
         vscode.window.setStatusBarMessage("Board: Auto sync disabled — saved locally only (workspace)", 3000);
         lastLocalOnlyNotice = now;
       }
-      return; // save locally only
+      return undefined; // save locally only
     }
     const rootPath = vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/");
     const rel = syncRelative(getSyncRoot(ws), doc.uri.fsPath);
-    if (!rel) return; // outside mpyWorkbench.localRoot: nothing to upload
+    if (!rel) return undefined; // outside mpyWorkbench.localRoot: nothing to upload
     try {
       const matcher = await createIgnoreMatcher(ws.uri.fsPath);
-      if (matcher(rel, false)) {
-        // Skip auto-upload for ignored files
-        return;
-      }
+      if (matcher(rel, false)) return undefined; // Skip auto-upload for ignored files
     } catch {}
-    const deviceDest = toDevicePath(rel, rootPath);
+    return toDevicePath(rel, rootPath);
+  }
+
+  async function autoUploadSaved(doc: vscode.TextDocument, quiet = false): Promise<void> {
+    const ws = vscode.workspace.getWorkspaceFolder(doc.uri);
+    if (!ws) return;
+    const deviceDest = await autoSyncTarget(doc, true);
+    if (!deviceDest) return;
+    const rel = syncRelative(getSyncRoot(ws), doc.uri.fsPath) ?? deviceDest;
     syncIndicator.begin();
     let uploaded = false;
     try {
+      const sha = createHash("sha256").update(await fs.readFile(doc.uri.fsPath)).digest("hex");
       await withAutoSuspend(() => mp.cpToDevice(doc.uri.fsPath, deviceDest));
       uploaded = true;
+      rememberBoardSha(deviceDest, sha);
       syncIndicator.end(rel);
       tree.addNode(deviceDest, false);
       pending.remove(deviceDest);

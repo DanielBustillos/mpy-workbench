@@ -940,29 +940,17 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
   // Get connection info for optimization
   const connection = connectionManager.getConnection(connect);
 
+  const deviceArg = devicePath && devicePath !== "/" ? devicePath : "/";
+  // For cp TO device FROM local, device path needs : prefix.
+  // -f: the file was just saved, so skip mpremote's own "up to date" check (a
+  // hash of the board copy in an extra round trip) and copy it.
+  const devicePathWithPrefix = deviceArg === "/" ? ":" : `:${deviceArg}`;
+  const commandArgs = ["connect", connect, "fs", "cp", "-f", localPath, devicePathWithPrefix];
+
   try {
-    // Ensure parent directories exist on device before copying
-    const deviceArg = devicePath && devicePath !== "/" ? devicePath : "/";
-    const parentDir = deviceArg.substring(0, deviceArg.lastIndexOf('/'));
-    
-    if (parentDir && parentDir !== "" && parentDir !== "/") {
-      log.debug(`cpToDevice: Creating parent directories: ${parentDir}`);
-      try {
-        // `mpremote fs mkdir` has no -p: create every missing level in one call
-        await runMpremote(["connect", connect, "exec", buildMakeDirsCode(parentDir)], { retryOnFailure: true });
-      } catch (mkdirError: any) {
-        // The copy below reports the real problem if the folder is still missing
-        log.warn(`cpToDevice: ⚠ Failed to create parent directory ${parentDir}:`, mkdirError);
-      }
-    }
-
-    // For cp TO device FROM local, device path needs : prefix
-    const devicePathWithPrefix = deviceArg === "/" ? ":" : `:${deviceArg}`;
-    const commandArgs = ["connect", connect, "fs", "cp", localPath, devicePathWithPrefix];
-    const command = `mpremote ${commandArgs.map(arg => `"${arg}"`).join(' ')}`;
-
-    log.debug(`cpToDevice: Executing command: ${command}`);
-    log.debug(`cpToDevice: Device path: ${devicePath} -> ${deviceArg} -> ${devicePathWithPrefix}`);
+    // Copy first; the parent folder is created only if the copy says it is missing
+    // (creating it before every upload cost one more mpremote process each time).
+    log.debug(`cpToDevice: ${localPath} -> ${devicePathWithPrefix}`);
     await runMpremote(commandArgs, { retryOnFailure: true });
 
     // Invalidate cache since filesystem changed
@@ -976,33 +964,15 @@ export async function cpToDevice(localPath: string, devicePath: string): Promise
     // Check error type
     const errorStr = String(error?.message || error).toLowerCase();
 
-    // Check if it's a "No such file or directory" error (missing parent directory)
-    if (errorStr.includes("no such file or directory") || errorStr.includes("file not found")) {
-      log.debug(`cpToDevice: Directory missing error detected. Attempting to create parent directories...`);
-      
-      const deviceArg = devicePath && devicePath !== "/" ? devicePath : "/";
-      const pathParts = deviceArg.split('/').filter(part => part.length > 0);
-      
-      // Create each directory level step by step
-      for (let i = 1; i < pathParts.length; i++) {
-        const partialPath = '/' + pathParts.slice(0, i).join('/');
-        try {
-          log.debug(`cpToDevice: Creating directory level: ${partialPath}`);
-          await runMpremote(["connect", connect, "fs", "mkdir", partialPath], { retryOnFailure: false });
-        } catch (mkdirErr: any) {
-          const mkdirErrStr = String(mkdirErr?.message || mkdirErr).toLowerCase();
-          if (!mkdirErrStr.includes("file exists") && !mkdirErrStr.includes("directory exists")) {
-            log.warn(`cpToDevice: Could not create ${partialPath}:`, mkdirErr);
-          }
-        }
-      }
-      
-      // Retry the original copy operation
+    // Missing parent folder: create every missing level in one call and retry once
+    const parentDir = deviceArg.substring(0, deviceArg.lastIndexOf('/'));
+    if ((errorStr.includes("no such file or directory") || errorStr.includes("file not found")) && parentDir && parentDir !== "/") {
+      log.debug(`cpToDevice: Parent folder ${parentDir} missing, creating it and retrying`);
       try {
-        log.debug(`cpToDevice: Retrying copy after creating directories...`);
-        const devicePathWithPrefix = deviceArg === "/" ? ":" : `:${deviceArg}`;
-        await runMpremote(["connect", connect, "fs", "cp", localPath, devicePathWithPrefix], { retryOnFailure: false });
-        log.debug(`cpToDevice: ✓ Copy succeeded after creating directories!`);
+        // `mpremote fs mkdir` has no -p
+        await runMpremote(["connect", connect, "exec", buildMakeDirsCode(parentDir)], { retryOnFailure: true });
+        await runMpremote(commandArgs, { retryOnFailure: false });
+        log.debug(`cpToDevice: ✓ Copy succeeded after creating ${parentDir}`);
         clearFileTreeCache();
         return; // Success!
       } catch (retryError: any) {

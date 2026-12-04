@@ -75,8 +75,8 @@ export function decideRun(info: BoardFileInfo, localSha256: string): RunDecision
  * so tracebacks name the file and VS Code can open it with Ctrl+click. Firmware
  * without compile() runs the source as is.
  */
-export function buildBoardRunCode(devicePath: string, traceName: string): string {
-  return [
+export function buildBoardRunCode(devicePath: string, traceName: string, expectedSha256?: string): string {
+  const run = [
     `_s = open(${pyStr(devicePath)}).read()`,
     "try:",
     ` _c = compile(_s, ${pyStr(traceName)}, 'exec')`,
@@ -84,6 +84,29 @@ export function buildBoardRunCode(devicePath: string, traceName: string): string
     " _c = _s",
     "del _s",
     "exec(_c, {'__name__': '__main__'})",
+  ];
+  if (!expectedSha256) return run.join("\n");
+  // Guard: run only if the board copy is the file the extension uploaded. F5 skips
+  // the separate board check when it just uploaded the file, so this catches an
+  // upload that failed in the terminal or a board changed by another tool.
+  // Firmware without hashlib.sha256 runs the file as is.
+  return [
+    "_ok = True",
+    "try:",
+    " import hashlib, binascii",
+    " _d = hashlib.sha256()",
+    ` with open(${pyStr(devicePath)}, 'rb') as _f:`,
+    "  while True:",
+    "   _b = _f.read(512)",
+    "   if not _b: break",
+    "   _d.update(_b)",
+    ` _ok = binascii.hexlify(_d.digest()).decode() == ${pyStr(expectedSha256.toLowerCase())}`,
+    "except (ImportError, AttributeError):",
+    " pass",
+    "if _ok:",
+    ...run.map(l => " " + l),
+    "else:",
+    ` print(${pyStr(`MPY Workbench: ${devicePath} on the board is not the file you saved, so it was not run. Save the file again (or use Upload) and run it.`)})`,
   ].join("\n");
 }
 
