@@ -3,7 +3,7 @@
   "icon": "media/logo.png",
   "displayName": "MPY Workbench – MicroPython",
   "description": "Work on your MicroPython board as if it were a local folder: save to upload (and restart the running program), F5 to run, see what differs. ESP32 and more, via mpremote.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "DanielBucam",
   "engines": {
     "vscode": "^1.84.0"
