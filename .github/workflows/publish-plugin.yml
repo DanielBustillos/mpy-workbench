@@ -69,3 +69,32 @@ jobs:
           ./mcp-publisher login github-oidc
           for i in 1 2 3 4 5 6; do ./mcp-publisher publish && exit 0; echo "PyPI may not show the release yet; retrying in 20 s"; sleep 20; done
           exit 1
+
+  bundle:
+    # One-click bundle for Claude Desktop, attached to a GitHub release for the tag.
+    needs: publish
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the .mcpb
+        run: python mcpb/build.py
+
+      - name: GitHub release with the bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#plugin-v}"
+          gh release create "$GITHUB_REF_NAME" mcpb/out/mpy-workbench-$v.mcpb \
+            --title "Claude plugin $v" --latest=false \
+            --notes "Claude Code plugin and MCP server $v. Also on [PyPI](https://pypi.org/project/mpy-workbench/$v/) and the MCP registry.
+
+          **Claude Desktop:** download \`mpy-workbench-$v.mcpb\` below, open it, pick your project folder and click Install.
+          **Claude Code:** \`/plugin marketplace add DanielBustillos/mpy-workbench\` then \`/plugin install mpy-workbench@mpy-workbench\`."
