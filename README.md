@@ -5,8 +5,9 @@
 <h1 align="center">MPY Workbench</h1>
 
 <p align="center">
-  <b>Thonny's “it just works” MicroPython workflow, inside VS Code.</b><br>
-  Run, sync and manage files on your ESP32 with one key, powered by the official <code>mpremote</code>.
+  <b>Work on your MicroPython board as if it were a local folder.</b><br>
+  Edit in VS Code, press <code>Ctrl+S</code>, and the board already has it, with the running program restarted.<br>
+  ESP32 and other MicroPython boards, powered by the official <code>mpremote</code>.
 </p>
 
 <p align="center">
@@ -22,11 +23,23 @@
 
 ## Why MPY Workbench?
 
-- **⚡ Press F5, it runs on the board.** The file is saved, uploaded if it changed, and run as `__main__`. `Cmd+F2` / `Ctrl+F2` stops it. Just like Thonny.
-- **🔄 Save means upload.** With auto-sync on, every `Ctrl+S` puts the file on the board. A status bar indicator tells you it got there.
-- **📂 The board is just another folder.** See at a glance what differs, and open, rename, delete, upload and download from the **Files** view.
-- **🛟 Nothing gets lost.** If the board is busy, your change is kept as *pending* and uploaded as soon as the port is free.
+Most MicroPython tools make you think about two places: your files here, and a copy on the board that you keep sending things to. MPY Workbench keeps them as one. You work on your project like any local folder, and the board follows.
+
+- **🔄 Save is all it takes.** With auto-sync on, every `Ctrl+S` puts the file on the board. If your program is running, it stops, uploads and runs again in about half a second.
+- **📂 One view, both places.** The **Files** view shows your project with a mark next to each file: ✓ same on the board, ↑ not uploaded yet, ≠ different, ↓ only on the board. Compare any file with the board's copy in a diff.
+- **🔌 Unplugged? Keep working.** Edit without the board. When you connect it again, what you saved meanwhile goes up on its own (with auto-sync on), and anything else is offered, never overwritten.
+- **⚡ Press F5, it runs on the board.** Saved, uploaded if it changed, and run as `__main__`. `Cmd+F2` / `Ctrl+F2` stops it. Just like Thonny.
 - **🧰 Real VS Code.** Your editor, extensions, Git, Copilot and themes, with no separate IDE to switch to.
+
+| | The usual way | With MPY Workbench |
+|---|---|---|
+| Change a file | Save, then copy it to the board | Save |
+| Try the change | Stop the program, upload, run again | Save (it restarts on its own) |
+| Know what's on the board | List the board, compare by hand | Look at the marks in **Files** |
+| Worked without the board | Remember what changed and copy it | Plug it in: it catches up |
+| Git, extensions, Copilot | On your files, not on the board's | On your files, which are the board's |
+
+<!-- TODO: add a short GIF here: edit, Ctrl+S, the program restarts on the board, the mark turns ✓. -->
 
 ## Get started in 2 minutes
 
