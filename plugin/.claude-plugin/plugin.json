@@ -1,6 +1,7 @@
 {
   "name": "mpy-workbench",
-  "version": "0.2.0",
+  "displayName": "MPY Workbench",
+  "version": "0.2.1",
   "description": "Run, upload and debug MicroPython on an ESP32, Raspberry Pi Pico or other board over USB. Claude edits your project, runs it on the board and reads the output and tracebacks. Only Python is needed.",
   "author": {
     "name": "Daniel Bustillos",
@@ -24,5 +25,9 @@
       "pypi.org",
       "files.pythonhosted.org"
     ]
-  }
+  },
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/DanielBustillos/mpy-workbench/tree/main/plugin#readme",
+  "supportUrl": "https://github.com/DanielBustillos/mpy-workbench/issues",
+  "privacyPolicyUrl": "https://github.com/DanielBustillos/mpy-workbench/blob/main/plugin/PRIVACY.md"
 }
