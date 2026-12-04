@@ -127,7 +127,7 @@ The **Files** view shows your project's files and the board's in one tree. Each 
 
 ### Sync
 
-The **Sync utilities** view has auto-sync on save (on or off for this folder), Upload all, Download all and Clear Device Files. The **Files** view title has Run file / Stop, Refresh and Select port, and its **☰** menu has the rest: New file/folder, Open REPL, Soft Reset, Interrupt, Edit .mpyignore, and, apart at the end, Clear Device Files.
+The **Sync utilities** view has auto-sync on save (on or off for this folder), Upload all, Download all and Clear Device Files. The **Files** view title has Refresh and Select port, and its **☰** menu has the rest: New file/folder, Open REPL, Soft Reset, Interrupt, Edit .mpyignore, and, apart at the end, Clear Device Files.
 
 - **Upload all files (Local → Board)**: uploads every file not listed in `.mpyignore` that differs from the board copy.
 - **Download all files (Board → Local)**: copies the board files that differ to your project, overwriting local copies.

@@ -385,16 +385,6 @@
     "menus": {
       "view/title": [
         {
-          "command": "mpyWorkbench.runActiveFile",
-          "when": "view == mpyWorkbenchFsView && mpyWorkbench.hasPort && !mpyWorkbench.running",
-          "group": "navigation@0"
-        },
-        {
-          "command": "mpyWorkbench.stop",
-          "when": "view == mpyWorkbenchFsView && mpyWorkbench.hasPort && (mpyWorkbench.running || !config.mpyWorkbench.boardLink)",
-          "group": "navigation@1"
-        },
-        {
           "command": "mpyWorkbench.refresh",
           "when": "view == mpyWorkbenchFsView",
           "group": "navigation@5"
