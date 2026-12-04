@@ -8,256 +8,339 @@
 <meta property="og:title" content="MPY Workbench: MicroPython in VS Code and Claude">
 <meta property="og:description" content="Save in VS Code and the board already has it. Or let Claude write, run and debug the code on your board.">
 <meta property="og:image" content="https://danielbustillos.github.io/mpy-workbench/img/logo.png">
+<meta name="theme-color" content="#11100e">
 <link rel="icon" href="img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#0d0e10; --bg2:#14161a; --card:#181b20; --line:#262a31; --line2:#323843;
-  --text:#e9e7e2; --muted:#9aa0a8; --dim:#6b717a;
-  --gold:#d4a95a; --red:#e0483a; --green:#4fc27a;
-  --mono:ui-monospace,SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;
-  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --paper:#f3efe6; --paper2:#ebe5d8; --card:#faf8f2; --ink:#17150f; --ink2:#3b372f; --mute:#6c6658;
+  --rule:#d8d0bf; --rule2:#beb49f;
+  --gold:#8a6318; --gold-hi:#d4a95a; --red:#c2352a;
+  --pcb:#11100e; --pcb-line:#2b271f; --on-pcb:#ede7d9; --on-pcb2:#cbc2b0; --on-pcb-mute:#9d9483;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:"IBM Plex Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  --cond:"IBM Plex Sans Condensed","IBM Plex Sans","Arial Narrow",sans-serif;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--text);font:16px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
-a{color:inherit;text-decoration:none}
+body{background:var(--paper);color:var(--ink);font:16.5px/1.62 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit}
 code,pre,.mono{font-family:var(--mono)}
-.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+.wrap{max-width:1160px;margin:0 auto;padding:0 28px}
+@media (max-width:560px){.wrap{padding:0 18px}}
 
-/* grid backdrop */
-.backdrop{position:absolute;inset:0;height:760px;pointer-events:none;overflow:hidden;z-index:0}
-.backdrop::before{content:"";position:absolute;inset:0;
-  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
-  background-size:48px 48px;opacity:.35;
-  mask-image:radial-gradient(ellipse 70% 60% at 50% 20%,#000 30%,transparent 75%);
-  -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 20%,#000 30%,transparent 75%)}
-.backdrop::after{content:"";position:absolute;left:50%;top:-220px;width:900px;height:520px;transform:translateX(-50%);
-  background:radial-gradient(closest-side,rgba(212,169,90,.18),transparent)}
+/* ---- top bar ---- */
+.bar{position:sticky;top:0;z-index:30;background:rgba(17,16,14,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  color:var(--on-pcb-mute);border-bottom:1px solid var(--pcb-line);font:500 13px var(--mono)}
+.bar .wrap{display:flex;align-items:center;gap:22px;height:50px}
+.bar .id{display:flex;align-items:center;gap:10px;color:var(--on-pcb);text-decoration:none;font-weight:600}
+.bar .id img{width:24px;height:24px;border-radius:5px}
+.bar .id small{font:inherit;font-weight:400;color:var(--on-pcb-mute)}
+.bar nav{margin-left:auto;display:flex;gap:22px}
+.bar nav a{text-decoration:none}
+.bar nav a:hover{color:var(--gold-hi)}
+@media (max-width:820px){.bar .id small,.bar nav .opt{display:none}}
 
-/* nav */
-nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-  background:rgba(13,14,16,.72);border-bottom:1px solid var(--line)}
-nav .wrap{display:flex;align-items:center;gap:28px;height:60px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.01em}
-.brand img{width:28px;height:28px;border-radius:7px}
-nav .links{display:flex;gap:22px;margin-left:auto;font-size:14px;color:var(--muted)}
-nav .links a:hover{color:var(--text)}
-@media (max-width:720px){nav .links a.hide-sm{display:none}}
+/* ---- buttons ---- */
+.btn{display:inline-flex;align-items:center;gap:9px;height:46px;padding:0 20px;border-radius:4px;border:1px solid;
+  font:600 15px var(--sans);text-decoration:none;transition:background .15s,border-color .15s,color .15s}
+.btn svg{width:18px;height:18px;flex:none}
+.btn.gold{background:var(--gold-hi);border-color:var(--gold-hi);color:#17120a}
+.btn.gold:hover{background:#e2bb73;border-color:#e2bb73}
+.btn.ghost{border-color:#4a4335;color:var(--on-pcb)}
+.btn.ghost:hover{border-color:var(--gold-hi);color:var(--gold-hi)}
+.btn.ink{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.btn.ink:hover{background:#2c2820}
+.btn.line{border-color:var(--rule2);color:var(--ink)}
+.btn.line:hover{border-color:var(--ink)}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+.key{font:500 .82em var(--mono);border:1px solid #4a4335;border-bottom-width:2px;border-radius:4px;padding:1px 6px;background:#1d1a15;color:var(--on-pcb);white-space:nowrap}
 
-/* buttons */
-.btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 18px;border-radius:10px;font-weight:600;font-size:15px;
-  border:1px solid var(--line2);background:var(--card);transition:.15s}
-.btn:hover{border-color:var(--dim)}
-.btn.primary{background:var(--gold);color:#1a1307;border-color:var(--gold)}
-.btn.primary:hover{filter:brightness(1.08)}
-.btn svg{width:18px;height:18px}
+/* ---- hero (the board) ---- */
+.hero{background:var(--pcb);color:var(--on-pcb);position:relative}
+.hero .wrap{display:grid;grid-template-columns:1.08fr .92fr;gap:56px;align-items:center;padding-top:76px;padding-bottom:92px}
+@media (max-width:920px){.hero .wrap{grid-template-columns:minmax(0,1fr);gap:40px;padding-top:56px}}
+.docline{display:flex;flex-wrap:wrap;gap:6px 16px;font:500 12.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--gold-hi)}
+.docline span{color:var(--on-pcb-mute)}
+h1{font:700 clamp(42px,5.8vw,76px)/.98 var(--cond);letter-spacing:-.015em;margin:22px 0 24px}
+h1 .hl{color:var(--gold-hi);position:relative;white-space:nowrap}
+h1 .hl::after{content:"";position:absolute;left:0;right:0;bottom:-.06em;height:3px;
+  background:var(--gold-hi);opacity:.55}
+.lead{color:var(--on-pcb2);font-size:clamp(17px,1.75vw,19.5px);max-width:560px;margin-bottom:32px}
+.lead b{color:var(--on-pcb);font-weight:500}
+.hero .meta{margin-top:22px;font:12.5px var(--mono);color:var(--on-pcb-mute)}
+.board{margin:0;justify-self:center;width:100%;max-width:500px}
+.board svg{display:block;width:100%;height:auto}
+.board figcaption{margin-top:8px;text-align:center;font:12px var(--mono);color:var(--on-pcb-mute)}
+.led{animation:blink 2.4s steps(1,end) infinite}
+.led-b{animation-delay:-1.1s;animation-duration:1.7s}
+@keyframes blink{0%,62%{opacity:1}63%,100%{opacity:.18}}
+/* castellated edge between the board and the paper */
+.edge{height:12px;background:radial-gradient(circle at 12px 100%,var(--gold-hi) 0 5px,transparent 5.6px) 0 0/24px 12px repeat-x,var(--pcb)}
+.edge.top{background:radial-gradient(circle at 12px 0,var(--gold-hi) 0 5px,transparent 5.6px) 0 0/24px 12px repeat-x,var(--pcb)}
 
-/* hero */
-header{position:relative;padding:88px 0 40px;text-align:center}
-header .wrap{position:relative;z-index:1}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid var(--line2);border-radius:99px;
-  font:500 13px var(--mono);color:var(--muted);background:rgba(24,27,32,.7)}
-.pill b{color:var(--green);font-weight:500}
-h1{font-size:clamp(38px,6.4vw,68px);line-height:1.04;letter-spacing:-.035em;font-weight:720;margin:22px auto 18px;max-width:880px}
-h1 em{font-style:normal;background:linear-gradient(90deg,var(--gold),#f0d39a);-webkit-background-clip:text;background-clip:text;color:transparent}
-.lead{font-size:clamp(17px,2vw,20px);color:var(--muted);max-width:660px;margin:0 auto 32px}
-.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-.sub{margin-top:16px;font:13px var(--mono);color:var(--dim)}
+/* ---- datasheet sections ---- */
+.sec{padding:92px 0;border-top:1px solid var(--rule);scroll-margin-top:50px}
+.sec:first-of-type{border-top:0}
+.cols{display:grid;grid-template-columns:200px minmax(0,1fr);gap:56px}
+@media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr);gap:18px}}
+.rail{align-self:start;position:sticky;top:82px}
+@media (max-width:900px){.rail{position:static;display:flex;align-items:baseline;gap:14px}}
+.rail .n{font:600 13px var(--mono);color:var(--red);letter-spacing:.06em}
+.rail h2{font:700 26px/1.15 var(--cond);letter-spacing:-.005em;margin-top:6px}
+@media (max-width:900px){.rail h2{margin:0}}
+.big{font:700 clamp(30px,3.6vw,44px)/1.06 var(--cond);letter-spacing:-.012em;max-width:760px;margin-bottom:16px}
+.intro{color:var(--ink2);font-size:18px;max-width:680px}
+.sub-h{font:600 12.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:56px 0 16px;
+  display:flex;align-items:center;gap:14px}
+.sub-h::after{content:"";flex:1;height:1px;background:var(--rule)}
 
-/* demo window */
-.demo{margin:56px auto 0;max-width:980px;border:1px solid var(--line2);border-radius:14px;overflow:hidden;background:var(--bg2);
-  box-shadow:0 30px 80px -20px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.02)}
-.demo .bar{display:flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-bottom:1px solid var(--line);font:12px var(--mono);color:var(--dim)}
-.demo .bar i{width:11px;height:11px;border-radius:50%;background:#3a3f48;display:inline-block}
-.demo .bar span{margin-left:10px}
-.demo img{display:block;width:100%;height:auto}
+/* figures */
+.fig{margin:40px 0 0}
+.frame{background:var(--pcb);padding:9px;border-radius:5px;box-shadow:0 1px 0 var(--rule2),0 26px 50px -30px rgba(23,21,15,.55)}
+.frame img{display:block;width:100%;height:auto;border-radius:2px}
+.fig figcaption{margin-top:12px;font:13px/1.5 var(--mono);color:var(--mute)}
+.fig figcaption b{color:var(--ink);font-weight:600}
 
-/* sections */
-section{scroll-margin-top:60px;padding:96px 0;border-top:1px solid var(--line)}
-.eyebrow{font:500 13px var(--mono);color:var(--gold);letter-spacing:.04em;text-transform:uppercase}
-h2{font-size:clamp(28px,3.6vw,40px);letter-spacing:-.025em;line-height:1.12;margin:10px 0 14px;font-weight:700}
-.intro{color:var(--muted);max-width:640px;font-size:17px}
+/* features list */
+.feats{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:0 44px}
+@media (max-width:700px){.feats{grid-template-columns:minmax(0,1fr)}}
+.feats li{position:relative;padding:16px 0 16px 24px;border-bottom:1px solid var(--rule);color:var(--ink2);font-size:15.5px}
+.feats li::before{content:"";position:absolute;left:2px;top:25px;width:8px;height:8px;background:var(--gold-hi);outline:1px solid var(--gold);outline-offset:-1px}
+.feats li b{color:var(--ink);font-weight:600}
+.marks{display:inline-flex;flex-wrap:wrap;gap:4px 12px;font:13px var(--mono);color:var(--mute)}
+.marks b{font-weight:600}
 
-/* features */
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:44px}
-@media (max-width:980px){.grid{grid-template-columns:repeat(2,1fr)}}
-@media (max-width:560px){.grid{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px}
-.card .ic{font:600 15px var(--mono);color:var(--gold);width:36px;height:36px;border-radius:9px;display:grid;place-items:center;
-  background:rgba(212,169,90,.1);border:1px solid rgba(212,169,90,.25);margin-bottom:16px}
-.card h3{font-size:16px;margin-bottom:6px;letter-spacing:-.01em}
-.card p{color:var(--muted);font-size:14.5px}
-.marks{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font:13px var(--mono);color:var(--muted)}
-.marks span b{color:var(--text);font-weight:600}
+/* tables */
+.tbl{width:100%;border-collapse:collapse;font-size:15px;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink)}
+.tbl th{font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mute);text-align:left;padding:10px 14px 10px 0;border-bottom:1px solid var(--ink)}
+.tbl td{padding:12px 14px 12px 0;border-bottom:1px solid var(--rule);vertical-align:top;color:var(--ink2)}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td:first-child{color:var(--ink);font-weight:500;white-space:nowrap;width:1%}
+.tbl td.v{font-family:var(--mono);font-size:14px;color:var(--ink)}
+.tbl .pin{font:600 13px var(--mono);color:var(--red)}
+.tbl code{font-size:14px;color:var(--gold);font-weight:600}
+@media (max-width:600px){.tbl td:first-child{white-space:normal}}
 
-/* split */
-.split{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center;margin-top:44px}
-@media (max-width:860px){.split{grid-template-columns:1fr}}
-.steps{counter-reset:s;list-style:none}
-.steps li{counter-increment:s;position:relative;padding:0 0 22px 46px}
-.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:8px;border:1px solid var(--line2);
-  display:grid;place-items:center;font:600 13px var(--mono);color:var(--gold);background:var(--card)}
-.steps li b{display:block;margin-bottom:2px}
-.steps li span{color:var(--muted);font-size:15px}
-.shot{border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:var(--bg2)}
-.shot img{display:block;width:100%;height:auto}
+/* quick start */
+.qs{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:44px;align-items:start}
+@media (max-width:900px){.qs{grid-template-columns:minmax(0,1fr)}}
+.steps{list-style:none;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:42px 1fr;padding:14px 0;border-bottom:1px solid var(--rule)}
+.steps li:first-child{border-top:1px solid var(--rule)}
+.steps li>*{grid-column:2}
+.steps li::before{grid-row:1/span 2;content:counter(s,decimal-leading-zero);font:600 13px/1.9 var(--mono);color:var(--red)}
+.steps b{display:block;font-weight:600}
+.steps span{color:var(--ink2);font-size:15px}
+.qs .fig{margin:0}
 
-/* install tabs */
-.tabs{margin-top:40px;border:1px solid var(--line2);border-radius:14px;background:var(--bg2);overflow:hidden}
-.tablist{display:flex;gap:2px;padding:6px;border-bottom:1px solid var(--line);overflow-x:auto}
-.tab{flex:none;font:500 14px var(--sans);color:var(--muted);background:none;border:0;padding:9px 14px;border-radius:8px;cursor:pointer;white-space:nowrap}
-.tab:hover{color:var(--text)}
-.tab[aria-selected=true]{background:var(--card);color:var(--text);box-shadow:inset 0 0 0 1px var(--line2)}
-.panel{padding:26px}
-.panel[hidden]{display:none}
-.panel p{color:var(--muted);margin-bottom:14px;max-width:720px}
-.panel p b{color:var(--text)}
-.panel .note{font-size:14px;color:var(--dim);margin-top:14px;margin-bottom:0}
-.code{position:relative;background:#0a0b0d;border:1px solid var(--line);border-radius:10px;margin:10px 0}
-.code pre{padding:16px 56px 16px 18px;overflow-x:auto;font-size:14px;line-height:1.65;color:#d8d5cf}
-.code pre .c{color:var(--dim)}
-.code pre .k{color:var(--gold)}
-.code pre .s{color:#9fd3a8}
-.copy{position:absolute;top:9px;right:9px;font:500 12px var(--mono);color:var(--muted);background:var(--card);border:1px solid var(--line2);
-  border-radius:7px;padding:5px 9px;cursor:pointer}
-.copy:hover{color:var(--text)}
-.copy.ok{color:var(--green);border-color:rgba(79,194,122,.4)}
+/* inline code on paper */
+.ic{font:13.5px var(--mono);background:var(--paper2);border:1px solid var(--rule);border-radius:3px;padding:1px 5px;color:var(--ink)}
 
-/* tools */
-.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:40px}
-.tool{display:flex;gap:12px;align-items:baseline;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
-.tool code{color:var(--gold);font-size:13.5px;flex:none}
-.tool span{color:var(--muted);font-size:14px}
-.chat{margin-top:40px;border:1px solid var(--line2);border-radius:14px;background:var(--bg2);padding:22px;font-size:15px;max-width:760px}
-.msg{display:flex;gap:12px;margin-bottom:14px}
+/* install rows */
+.rows{border-top:2px solid var(--ink)}
+.row{display:grid;grid-template-columns:230px minmax(0,1fr);gap:32px;padding:30px 0;border-bottom:1px solid var(--rule)}
+.row:last-child{border-bottom:2px solid var(--ink)}
+@media (max-width:760px){.row{grid-template-columns:minmax(0,1fr);gap:12px}}
+.row .lbl .k{font:600 12.5px var(--mono);color:var(--red);letter-spacing:.06em}
+.row .lbl h3{font:700 22px/1.2 var(--cond);margin:4px 0 6px}
+.row .lbl p{font-size:14.5px;color:var(--mute)}
+.row .body>p{color:var(--ink2);margin:0 0 12px;font-size:15.5px}
+.row .body>p:last-child{margin-bottom:0}
+.row .body b{color:var(--ink);font-weight:600}
+.row .note{font-size:14px;color:var(--mute)}
+.row a{text-decoration-color:var(--rule2);text-underline-offset:3px}
+.row a:hover{text-decoration-color:var(--ink)}
+
+/* code blocks (dark, like a terminal on the bench) */
+.code{position:relative;background:var(--pcb);border-radius:5px;margin:10px 0 14px}
+.code pre{padding:15px 64px 15px 18px;overflow-x:auto;font-size:14px;line-height:1.7;color:#e3dccb}
+.code pre .c{color:#7f7765}
+.code pre .k{color:var(--gold-hi)}
+.code pre .s{color:#a9d5a4}
+.code pre .p{color:#7f7765;user-select:none}
+.copy{position:absolute;top:9px;right:9px;font:500 12px var(--mono);color:var(--on-pcb-mute);background:#1f1c17;border:1px solid #3a3428;
+  border-radius:3px;padding:4px 9px;cursor:pointer}
+.copy:hover{color:var(--on-pcb);border-color:#5a5140}
+.copy.ok{color:#a9d5a4;border-color:#4a6a46}
+
+/* typical application diagram */
+.diagram{margin:40px 0 0;overflow-x:auto}
+.diagram svg{display:block;width:100%;min-width:640px;height:auto}
+
+/* example session */
+.session{margin-top:44px;background:var(--pcb);color:var(--on-pcb2);border-radius:5px;padding:22px 24px;font-size:15px;max-width:780px}
+.session .hd{font:12px var(--mono);color:var(--on-pcb-mute);margin-bottom:16px;letter-spacing:.06em;text-transform:uppercase}
+.msg{display:grid;grid-template-columns:64px 1fr;gap:10px;margin-bottom:14px}
 .msg:last-child{margin-bottom:0}
-.who{flex:none;font:600 12px var(--mono);width:52px;color:var(--dim);padding-top:3px}
-.msg.you .who{color:var(--gold)}
-.msg .t{color:var(--muted)}
-.msg .t code{font-size:13px;color:var(--text);background:#0a0b0d;border:1px solid var(--line);padding:1px 6px;border-radius:5px}
-.out{margin-top:8px;font:13px/1.6 var(--mono);color:#cfcac2;background:#0a0b0d;border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap}
-.out .e{color:var(--red)}
+.who{font:600 12.5px/1.9 var(--mono);color:var(--on-pcb-mute)}
+.msg.you .who{color:var(--gold-hi)}
+.msg.you .t{color:var(--on-pcb)}
+.msg code{font-size:13px;color:var(--on-pcb);background:#1f1c17;border:1px solid #3a3428;padding:1px 6px;border-radius:3px}
+.out{margin:8px 0;font:13px/1.6 var(--mono);color:#d8d0bd;background:#090807;border:1px solid #2b271f;border-radius:3px;padding:10px 12px;white-space:pre-wrap}
+.out .e{color:#ff7a6b}
 
-/* faq */
-.faq{margin-top:36px;max-width:820px}
-details{border-bottom:1px solid var(--line);padding:18px 0}
-summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:16px}
+/* application notes */
+.notes{border-top:2px solid var(--ink);max-width:860px}
+details{border-bottom:1px solid var(--rule)}
+details:last-child{border-bottom:2px solid var(--ink)}
+summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:64px 1fr 20px;align-items:baseline;padding:18px 0;font-weight:600}
 summary::-webkit-details-marker{display:none}
-summary::after{content:"+";font:400 20px var(--mono);color:var(--dim);line-height:1}
+summary .an{font:600 12.5px var(--mono);color:var(--red)}
+summary::after{content:"+";font:400 20px/1 var(--mono);color:var(--mute);text-align:right}
 details[open] summary::after{content:"−"}
-details p{color:var(--muted);margin-top:10px;font-size:15px}
-details code{font-size:13.5px;color:var(--text)}
+summary:hover{color:var(--gold)}
+details p{color:var(--ink2);padding:0 0 20px 64px;font-size:15.5px;max-width:800px}
+@media (max-width:560px){summary{grid-template-columns:52px 1fr 20px}details p{padding-left:0}}
+details a{text-underline-offset:3px}
 
-/* footer */
-.final{text-align:center}
-.final h2{margin-bottom:22px}
-footer{border-top:1px solid var(--line);padding:30px 0;color:var(--dim);font-size:14px}
-footer .wrap{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
-footer .wrap div{margin-left:auto;display:flex;gap:18px}
-footer a:hover{color:var(--text)}
+/* closing band + footer */
+.final{background:var(--pcb);color:var(--on-pcb);text-align:left}
+.final .wrap{padding-top:80px;padding-bottom:80px;display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:28px}
+.final h2{font:700 clamp(34px,4.4vw,56px)/1 var(--cond);letter-spacing:-.015em;max-width:620px}
+.final h2 span{color:var(--gold-hi)}
+footer{background:var(--pcb);color:var(--on-pcb-mute);border-top:1px solid var(--pcb-line);font:13px var(--mono)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;padding-top:24px;padding-bottom:28px}
+footer nav{margin-left:auto;display:flex;gap:20px}
+footer a{text-decoration:none}
+footer a:hover{color:var(--gold-hi)}
+
+:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.led{animation:none}}
 </style>
 </head>
 <body>
 
-<nav>
+<div class="bar">
   <div class="wrap">
-    <a class="brand" href="#"><img src="img/logo.png" alt="">MPY Workbench</a>
-    <div class="links">
-      <a href="#features" class="hide-sm">Features</a>
+    <a class="id" href="#top"><img src="img/logo.png" alt="">MPY Workbench <small>/ MicroPython workbench</small></a>
+    <nav aria-label="Sections">
+      <a href="#features" class="opt">Features</a>
       <a href="#install">Install</a>
-      <a href="#claude" class="hide-sm">Claude &amp; MCP</a>
+      <a href="#claude" class="opt">Claude &amp; MCP</a>
       <a href="https://github.com/DanielBustillos/mpy-workbench">GitHub</a>
-    </div>
+    </nav>
   </div>
-</nav>
+</div>
 
-<header>
-  <div class="backdrop"></div>
+<header class="hero" id="top">
   <div class="wrap">
-    <span class="pill"><b>●</b> ESP32 · Raspberry Pi Pico · any MicroPython board</span>
-    <h1>Your MicroPython board,<br>as a <em>local folder</em>.</h1>
-    <p class="lead">Edit in VS Code, press <span class="mono">Ctrl+S</span>, and the board already has it, with the running program restarted. Or let Claude write the code, run it on the board and fix it from the traceback.</p>
-    <div class="cta">
-      <a class="btn primary" href="vscode:extension/DanielBucam.mpy-workbench">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 2.2 9.2 9.9 4.1 6 2 7v10l2.1 1 5.1-3.9 8.4 7.7L22 20V4l-4.4-1.8zM4 14.5v-5L6.6 12 4 14.5zm13.6 2.3L12.4 12l5.2-4.8v9.6z"/></svg>
-        Install for VS Code
-      </a>
-      <a class="btn" href="#claude">Use it with Claude</a>
-      <a class="btn" href="https://github.com/DanielBustillos/mpy-workbench">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.5 18.3 4.8 18.3 4.8c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>
-        GitHub
-      </a>
+    <div>
+      <div class="docline">Datasheet <span>·</span> <span>VS Code extension</span> <span>·</span> <span>Claude plugin</span> <span>·</span> <span>MCP server</span></div>
+      <h1>Your MicroPython board, as a <span class="hl">local folder</span>.</h1>
+      <p class="lead">Edit in VS Code, press <span class="key">Ctrl+S</span>, and the board already has it, with the running program restarted. Or <b>let Claude write the code, run it on the board and fix it from the traceback.</b></p>
+      <div class="btns">
+        <a class="btn gold" href="vscode:extension/DanielBucam.mpy-workbench">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 2.2 9.2 9.9 4.1 6 2 7v10l2.1 1 5.1-3.9 8.4 7.7L22 20V4l-4.4-1.8zM4 14.5v-5L6.6 12 4 14.5zm13.6 2.3L12.4 12l5.2-4.8v9.6z"/></svg>
+          Install for VS Code
+        </a>
+        <a class="btn ghost" href="#claude">Use it with Claude</a>
+      </div>
+      <p class="meta">Free and open source (MIT) · built on mpremote, MicroPython's official tool</p>
     </div>
-    <p class="sub">Free and open source (MIT) · powered by the official mpremote</p>
+    <figure class="board">
+      <svg viewBox="0 0 480 400" role="img" aria-labelledby="board-t"><title id="board-t">A MicroPython board whose pins are labeled with what MPY Workbench does: save, run, stop, REPL, sync, diff, upload and MCP</title><defs><filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs><rect x="40" y="40" width="400" height="330" rx="16" fill="#0a0908" stroke="#3a3326" stroke-width="2"/><rect x="52" y="52" width="376" height="306" rx="10" fill="none" stroke="#221e17"/><circle cx="66" cy="66" r="9" fill="#d4a95a"/><circle cx="66" cy="66" r="4.5" fill="#11100e"/><circle cx="414" cy="66" r="9" fill="#d4a95a"/><circle cx="414" cy="66" r="4.5" fill="#11100e"/><circle cx="66" cy="344" r="9" fill="#d4a95a"/><circle cx="66" cy="344" r="4.5" fill="#11100e"/><circle cx="414" cy="344" r="9" fill="#d4a95a"/><circle cx="414" cy="344" r="4.5" fill="#11100e"/><rect x="205" y="24" width="70" height="32" rx="9" fill="#8f8c85" stroke="#c9c5bb"/><rect x="216" y="35" width="48" height="10" rx="5" fill="#2b2a27"/><path d="M232 142V56M248 142V56" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><rect x="170" y="158" width="10" height="4" fill="#d4a95a"/><rect x="300" y="158" width="10" height="4" fill="#d4a95a"/><rect x="186" y="140" width="4" height="10" fill="#d4a95a"/><rect x="186" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="172" width="10" height="4" fill="#d4a95a"/><rect x="300" y="172" width="10" height="4" fill="#d4a95a"/><rect x="200" y="140" width="4" height="10" fill="#d4a95a"/><rect x="200" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="186" width="10" height="4" fill="#d4a95a"/><rect x="300" y="186" width="10" height="4" fill="#d4a95a"/><rect x="214" y="140" width="4" height="10" fill="#d4a95a"/><rect x="214" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="200" width="10" height="4" fill="#d4a95a"/><rect x="300" y="200" width="10" height="4" fill="#d4a95a"/><rect x="228" y="140" width="4" height="10" fill="#d4a95a"/><rect x="228" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="214" width="10" height="4" fill="#d4a95a"/><rect x="300" y="214" width="10" height="4" fill="#d4a95a"/><rect x="242" y="140" width="4" height="10" fill="#d4a95a"/><rect x="242" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="228" width="10" height="4" fill="#d4a95a"/><rect x="300" y="228" width="10" height="4" fill="#d4a95a"/><rect x="256" y="140" width="4" height="10" fill="#d4a95a"/><rect x="256" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="242" width="10" height="4" fill="#d4a95a"/><rect x="300" y="242" width="10" height="4" fill="#d4a95a"/><rect x="270" y="140" width="4" height="10" fill="#d4a95a"/><rect x="270" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="256" width="10" height="4" fill="#d4a95a"/><rect x="300" y="256" width="10" height="4" fill="#d4a95a"/><rect x="284" y="140" width="4" height="10" fill="#d4a95a"/><rect x="284" y="270" width="4" height="10" fill="#d4a95a"/><rect x="180" y="150" width="120" height="120" rx="6" fill="#1d1b18" stroke="#3a352b"/><circle cx="193" cy="163" r="3" fill="#4a4438"/><text x="240" y="208" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="17" font-weight="600" fill="#e9e2d2">MPY</text><text x="240" y="228" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="10.5" fill="#8d8574">µPython</text><path d="M170 160H156L152 164H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 188H156L150 194H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 216H156L148 224H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 244H156L146 254H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 160H324L380 104H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 188H324L378 134H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 216H324L376 164H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 244H324L344 224H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><circle cx="100" cy="104" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="104" r="3.5" fill="#11100e"/><text x="86" y="108" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">GND</text><circle cx="100" cy="134" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="134" r="3.5" fill="#11100e"/><text x="86" y="138" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">3V3</text><rect x="92" y="156" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="164" r="3.5" fill="#11100e"/><text x="86" y="168" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">SAVE</text><rect x="92" y="186" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="194" r="3.5" fill="#11100e"/><text x="86" y="198" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">RUN</text><rect x="92" y="216" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="224" r="3.5" fill="#11100e"/><text x="86" y="228" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">STOP</text><rect x="92" y="246" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="254" r="3.5" fill="#11100e"/><text x="86" y="258" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">REPL</text><circle cx="100" cy="284" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="284" r="3.5" fill="#11100e"/><text x="86" y="288" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">TX</text><circle cx="100" cy="314" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="314" r="3.5" fill="#11100e"/><text x="86" y="318" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">RX</text><rect x="372" y="96" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="104" r="3.5" fill="#11100e"/><text x="394" y="108" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">SYNC</text><rect x="372" y="126" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="134" r="3.5" fill="#11100e"/><text x="394" y="138" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">DIFF</text><rect x="372" y="156" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="164" r="3.5" fill="#11100e"/><text x="394" y="168" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">UPLD</text><circle cx="380" cy="194" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="194" r="3.5" fill="#11100e"/><text x="394" y="198" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">LS</text><rect x="372" y="216" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="224" r="3.5" fill="#11100e"/><text x="394" y="228" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">MCP</text><circle cx="380" cy="254" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="254" r="3.5" fill="#11100e"/><text x="394" y="258" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">RST</text><circle cx="380" cy="284" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="284" r="3.5" fill="#11100e"/><text x="394" y="288" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">EN</text><circle cx="380" cy="314" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="314" r="3.5" fill="#11100e"/><text x="394" y="318" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">5V</text><g class="led led-a"><rect x="296" y="72" width="12" height="7" rx="1.5" fill="#e0483a" filter="url(#glow)"/><rect x="296" y="72" width="12" height="7" rx="1.5" fill="#ff6a5a"/></g><g class="led led-b"><rect x="318" y="72" width="12" height="7" rx="1.5" fill="#d4a95a" filter="url(#glow)"/><rect x="318" y="72" width="12" height="7" rx="1.5" fill="#f5cf86"/></g><text x="302" y="94" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="#8d8574">TX</text><text x="324" y="94" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="#8d8574">RX</text><text x="240" y="318" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="11.5" letter-spacing="3" fill="#8d8574">MPY WORKBENCH</text><text x="240" y="336" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="9" letter-spacing="2" fill="#5d574b">MIT · OPEN SOURCE</text></svg>
 
-    <div class="demo">
-      <div class="bar"><i></i><i></i><i></i><span>main.py: Run file runs it on the board</span></div>
-      <img src="img/run-file.gif" alt="Run file runs the current file on the board and shows its output" width="960" height="591">
-    </div>
+      <figcaption>ESP32 · Raspberry Pi Pico · any MicroPython board on USB</figcaption>
+    </figure>
   </div>
+  <div class="edge"></div>
 </header>
 
-<section id="features">
-  <div class="wrap">
-    <div class="eyebrow">// VS Code extension</div>
-    <h2>The project and the board stay as one folder.</h2>
-    <p class="intro">You work locally, with your editor, your extensions and Git. The board follows.</p>
-    <div class="grid">
-      <div class="card"><div class="ic">⌘S</div><h3>Save is all it takes</h3><p>With auto-sync on, every save puts the file on the board. A running program restarts with the new version in about half a second.</p></div>
-      <div class="card"><div class="ic">✓</div><h3>See what's on the board</h3><p>The Files view marks every file against the board, so you always know what's uploaded.</p>
-        <div class="marks"><span><b>✓</b> same</span><span><b>↑</b> not uploaded</span><span><b>≠</b> different</span><span><b>↓</b> only on board</span></div></div>
-      <div class="card"><div class="ic">⏻</div><h3>Work without the board</h3><p>Unplug it and keep coding. Plug it back in and it catches up. Nothing is overwritten without asking.</p></div>
-      <div class="card"><div class="ic">▶</div><h3>Run file, Stop, REPL</h3><p>One click runs the file on the board as <span class="mono">__main__</span>. Tracebacks link to the line. The REPL keeps your program's variables.</p></div>
-    </div>
+<main>
+<section class="sec" id="features">
+  <div class="wrap cols">
+    <div class="rail"><div class="n">01</div><h2>Overview</h2></div>
+    <div>
+      <p class="big">The project and the board stay as one folder.</p>
+      <p class="intro">You work locally, with your editor, your extensions and Git. The board follows: save a file and it's on the board. Unplug it and keep coding; plug it back in and it catches up.</p>
 
-    <div class="split">
-      <ol class="steps">
-        <li><b>Install mpremote</b><span>1.26 or newer: <code>pip install -U mpremote</code>. The extension can do it for you.</span></li>
-        <li><b>Pick your board</b><span>Plug it in, click <b style="display:inline">MPY: Select board</b> in the status bar and choose its port.</span></li>
-        <li><b>Open your project</b><span>Any folder with <span class="mono">.py</span> files. Click <b style="display:inline">▶ Run file</b> at the top of the editor.</span></li>
-        <li><b>Turn on auto-sync</b><span>From then on, every save updates the board by itself.</span></li>
-      </ol>
-      <div class="shot"><img src="img/sync.gif" alt="New files are uploaded to the board" width="1000" height="619" loading="lazy"></div>
+      <figure class="fig">
+        <div class="frame"><img src="img/run-file.gif" alt="Run file runs the current file on the board and shows its output" width="960" height="591"></div>
+        <figcaption><b>Fig. 1</b> ▶ Run file runs the current file on the board and shows its output.</figcaption>
+      </figure>
+
+      <div class="sub-h">Features</div>
+      <ul class="feats">
+        <li><b>Save is all it takes.</b> With auto-sync on, every save puts the file on the board. A running program restarts with the new version in about half a second.</li>
+        <li><b>See what's on the board.</b> The Files view marks every file against the board:<br><span class="marks"><span><b>✓</b> same</span><span><b>↑</b> not uploaded</span><span><b>≠</b> different</span><span><b>↓</b> only on board</span></span></li>
+        <li><b>Work without the board.</b> Unplug it and keep coding. Plug it back in and it catches up. Nothing is overwritten without asking.</li>
+        <li><b>Run file, Stop, REPL.</b> One click runs the file on the board as <span class="mono">__main__</span>. Tracebacks link to the line. The REPL keeps your program's variables.</li>
+        <li><b>One open connection.</b> The port stays open between actions, so listing files and running code don't reconnect every time.</li>
+        <li><b>Shares the board with Claude.</b> While VS Code holds the port, the Claude plugin goes through it instead of fighting over it.</li>
+        <li><b>Thonny-style keys.</b> <span class="mono">F5</span> runs the current file, <span class="mono">Ctrl+F2</span> stops it.</li>
+        <li><b>No lock-in.</b> Your project is a plain folder; the board work is done by mpremote, MicroPython's own tool.</li>
+      </ul>
+
+      <div class="sub-h">Key characteristics</div>
+      <table class="tbl">
+        <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+        <tbody>
+          <tr><td>Boards</td><td>Any board running MicroPython over USB serial: ESP32 (S2, S3, C3…), Raspberry Pi Pico and Pico W, and others. Tested most on an ESP32-S3.</td></tr>
+          <tr><td>Editor</td><td class="v">VS Code 1.84 or newer</td></tr>
+          <tr><td>Requires</td><td>Python with mpremote 1.26+ (the extension can install it)</td></tr>
+          <tr><td>Save → new version running</td><td class="v">≈ 0.5 s <span style="color:var(--mute)">(ESP32-S3)</span></td></tr>
+          <tr><td>AI clients</td><td>Claude Code, Claude Desktop, Cursor, Copilot and any MCP client (stdio)</td></tr>
+          <tr><td>MCP tools</td><td class="v">12</td></tr>
+          <tr><td>Network use</td><td>None, except installing mpremote from PyPI if it's missing</td></tr>
+          <tr><td>License</td><td class="v">MIT</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sub-h">Quick start</div>
+      <div class="qs">
+        <ol class="steps">
+          <li><b>Install mpremote</b><span>1.26 or newer: <span class="ic">pip install -U mpremote</span>. The extension can do it for you.</span></li>
+          <li><b>Pick your board</b><span>Plug it in, click <b style="display:inline">MPY: Select board</b> in the status bar and choose its port.</span></li>
+          <li><b>Open your project</b><span>Any folder with <span class="mono">.py</span> files. Click <b style="display:inline">▶ Run file</b> at the top of the editor.</span></li>
+          <li><b>Turn on auto-sync</b><span>From then on, every save updates the board by itself.</span></li>
+        </ol>
+        <figure class="fig">
+          <div class="frame"><img src="img/sync.gif" alt="New files are uploaded to the board" width="1000" height="619" loading="lazy"></div>
+          <figcaption><b>Fig. 2</b> New files go to the board by themselves.</figcaption>
+        </figure>
+      </div>
     </div>
   </div>
 </section>
 
-<section id="install">
-  <div class="wrap">
-    <div class="eyebrow">// Install</div>
-    <h2>Pick where you want it.</h2>
-    <p class="intro">The same board tools, in your editor or in Claude. They can share the board: while VS Code holds the port, Claude goes through it instead of fighting over it.</p>
+<section class="sec" id="install">
+  <div class="wrap cols">
+    <div class="rail"><div class="n">02</div><h2>Install</h2></div>
+    <div>
+      <p class="big">Pick where you want it.</p>
+      <p class="intro" style="margin-bottom:40px">The same board tools, in your editor or in Claude. They can share the board: while VS Code holds the port, Claude goes through it.</p>
 
-    <div class="tabs">
-      <div class="tablist" role="tablist">
-        <button class="tab" role="tab" aria-selected="true" aria-controls="p-vscode" id="t-vscode">VS Code</button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="p-code" id="t-code">Claude Code</button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="p-desktop" id="t-desktop">Claude Desktop</button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="p-mcp" id="t-mcp">Cursor, Copilot &amp; other MCP clients</button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="p-cli" id="t-cli">Terminal</button>
-      </div>
+      <div class="rows">
+        <div class="row">
+          <div class="lbl"><div class="k">A</div><h3>VS Code</h3><p>The extension</p></div>
+          <div class="body">
+            <p>Install <b>MPY Workbench – MicroPython</b> from the <a href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench">Marketplace</a>, or from the command line:</p>
+            <div class="code"><pre>code --install-extension DanielBucam.mpy-workbench</pre></div>
+            <p class="note">Then run <b>MPY Workbench: Get Started</b> from the Command Palette. Needs VS Code 1.84+ and Python with mpremote 1.26+.</p>
+          </div>
+        </div>
 
-      <div class="panel" role="tabpanel" id="p-vscode" aria-labelledby="t-vscode">
-        <p>Install <b>MPY Workbench – MicroPython</b> from the Marketplace, or from the command line:</p>
-        <div class="code"><pre>code --install-extension DanielBucam.mpy-workbench</pre></div>
-        <p>Then run <b>MPY Workbench: Get Started</b> from the Command Palette for a guided tour.</p>
-        <p class="note">VS Code 1.84 or newer, and Python with mpremote 1.26+.</p>
-      </div>
-
-      <div class="panel" role="tabpanel" id="p-code" aria-labelledby="t-code" hidden>
-        <p><b>Full plugin</b> (board tools, the MicroPython skill for Claude, and auto-upload of every file Claude edits). Inside Claude Code:</p>
-        <div class="code"><pre>/plugin marketplace add DanielBustillos/mpy-workbench
+        <div class="row">
+          <div class="lbl"><div class="k">B</div><h3>Claude Code</h3><p>Plugin or MCP server</p></div>
+          <div class="body">
+            <p><b>Full plugin</b>: board tools, the MicroPython skill for Claude, and auto-upload of every file Claude edits. Inside Claude Code:</p>
+            <div class="code"><pre>/plugin marketplace add DanielBustillos/mpy-workbench
 /plugin install mpy-workbench@mpy-workbench</pre></div>
-        <p><b>Only the board tools</b>, in one line (needs <a href="https://docs.astral.sh/uv/getting-started/installation/" style="text-decoration:underline">uv</a>):</p>
-        <div class="code"><pre>claude mcp add mpy-workbench -- uvx mpy-workbench mcp</pre></div>
-        <p class="note">Only Python is needed. mpremote is installed on first use.</p>
-      </div>
+            <p><b>Only the board tools</b>, in one line (needs <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>):</p>
+            <div class="code"><pre>claude mcp add mpy-workbench -- uvx mpy-workbench mcp</pre></div>
+            <p class="note">Only Python is needed. mpremote is installed on first use.</p>
+          </div>
+        </div>
 
-      <div class="panel" role="tabpanel" id="p-desktop" aria-labelledby="t-desktop" hidden>
-        <p>One-click install: download <span class="mono">mpy-workbench-&lt;version&gt;.mcpb</span> from the newest <span class="mono">plugin-v…</span> release, open it, pick your project folder and click <b>Install</b>. Claude Desktop sets up Python and mpremote itself.</p>
-        <p><a class="btn" href="https://github.com/DanielBustillos/mpy-workbench/releases">Releases →</a></p>
-        <p>Or add it by hand to <span class="mono">claude_desktop_config.json</span>:</p>
-        <div class="code"><pre>{
+        <div class="row">
+          <div class="lbl"><div class="k">C</div><h3>Claude Desktop</h3><p>One-click bundle</p></div>
+          <div class="body">
+            <p>Download <span class="mono">mpy-workbench-&lt;version&gt;.mcpb</span> from the newest <span class="mono">plugin-v…</span> <a href="https://github.com/DanielBustillos/mpy-workbench/releases">release</a>, open it, pick your project folder and click <b>Install</b>. Claude Desktop sets up Python and mpremote itself.</p>
+            <p>Or add it by hand to <span class="mono">claude_desktop_config.json</span>:</p>
+            <div class="code"><pre>{
   <span class="k">"mcpServers"</span>: {
     <span class="k">"mpy-workbench"</span>: {
       <span class="k">"command"</span>: <span class="s">"uvx"</span>,
@@ -266,112 +349,157 @@ footer a:hover{color:var(--text)}
     }
   }
 }</pre></div>
-      </div>
+          </div>
+        </div>
 
-      <div class="panel" role="tabpanel" id="p-mcp" aria-labelledby="t-mcp" hidden>
-        <p>It's a standard MCP server on stdio, published on <a href="https://pypi.org/project/mpy-workbench/" style="text-decoration:underline">PyPI</a> and in the official MCP registry as <span class="mono">io.github.DanielBustillos/mpy-workbench</span>. Add it to your client's MCP config:</p>
-        <div class="code"><pre>{
+        <div class="row">
+          <div class="lbl"><div class="k">D</div><h3>Other MCP clients</h3><p>Cursor, Copilot, …</p></div>
+          <div class="body">
+            <p>A standard MCP server on stdio, published on <a href="https://pypi.org/project/mpy-workbench/">PyPI</a> and in the official MCP registry as <span class="mono">io.github.DanielBustillos/mpy-workbench</span>:</p>
+            <div class="code"><pre>{
   <span class="k">"mcpServers"</span>: {
     <span class="k">"mpy-workbench"</span>: { <span class="k">"command"</span>: <span class="s">"uvx"</span>, <span class="k">"args"</span>: [<span class="s">"mpy-workbench"</span>, <span class="s">"mcp"</span>] }
   }
 }</pre></div>
-        <p class="note">No uv? <code>pip install mpy-workbench</code> and use <code>"command": "mpywb", "args": ["mcp"]</code>. VS Code Copilot uses a <span class="mono">servers</span> key in <span class="mono">.vscode/mcp.json</span> instead of <span class="mono">mcpServers</span>.</p>
-      </div>
+            <p class="note">No uv? <span class="ic">pip install mpy-workbench</span> and use <span class="ic">"command": "mpywb", "args": ["mcp"]</span>. VS Code Copilot uses a <span class="mono">servers</span> key in <span class="mono">.vscode/mcp.json</span> instead of <span class="mono">mcpServers</span>.</p>
+          </div>
+        </div>
 
-      <div class="panel" role="tabpanel" id="p-cli" aria-labelledby="t-cli" hidden>
-        <p>The same tools work from any terminal, no AI needed:</p>
-        <div class="code"><pre><span class="c"># install once</span>
+        <div class="row">
+          <div class="lbl"><div class="k">E</div><h3>Terminal</h3><p>No AI needed</p></div>
+          <div class="body">
+            <div class="code"><pre><span class="c"># install once</span>
 pip install mpy-workbench
 
 mpywb ports                 <span class="c"># which ports look like boards</span>
 mpywb run main.py           <span class="c"># upload if changed, run, print output</span>
 mpywb diff                  <span class="c"># project vs board</span>
 mpywb sync --dry-run        <span class="c"># what sync would upload</span></pre></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 </section>
 
-<section id="claude">
-  <div class="wrap">
-    <div class="eyebrow">// Claude &amp; MCP</div>
-    <h2>Claude runs your code on the real board.</h2>
-    <p class="intro">Claude edits the project, uploads only what changed, runs it, reads the output and the traceback, and fixes it. You describe what the board should do.</p>
+<section class="sec" id="claude">
+  <div class="wrap cols">
+    <div class="rail"><div class="n">03</div><h2>Claude &amp; MCP</h2></div>
+    <div>
+      <p class="big">Claude runs your code on the real board.</p>
+      <p class="intro">Claude edits the project, uploads only what changed, runs it, reads the output and the traceback, and fixes it. You describe what the board should do.</p>
 
-    <div class="chat" aria-label="Example session">
-      <div class="mono" style="font-size:12px;color:var(--dim);margin-bottom:14px">example session</div>
-      <div class="msg you"><div class="who">you</div><div class="t">Blink the LED on pin 2 every half second, and print the board's temperature.</div></div>
-      <div class="msg"><div class="who">claude</div><div class="t">Writing <code>main.py</code> and running it with <code>run_file</code>…
-        <div class="out"><span class="e">Traceback (most recent call last):
+      <figure class="fig diagram">
+        <svg viewBox="0 0 790 300" role="img" aria-labelledby="dia-t">
+          <title id="dia-t">Claude talks to the mpywb MCP server over stdio. mpywb reaches the board over USB with mpremote, or through VS Code over 127.0.0.1 when the extension holds the port.</title>
+          <defs>
+            <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#17150f"/></marker>
+          </defs>
+          <g font-family="IBM Plex Mono,monospace" fill="#17150f">
+            <!-- edges -->
+            <path d="M186 64H290" stroke="#17150f" stroke-width="1.5" fill="none" marker-start="url(#ar)" marker-end="url(#ar)"/>
+            <text x="238" y="54" text-anchor="middle" font-size="11.5" fill="#6c6658">stdio · MCP</text>
+            <path d="M466 64H540V136H610" stroke="#17150f" stroke-width="1.5" fill="none" marker-end="url(#ar)"/>
+            <text x="548" y="94" font-size="11.5" fill="#6c6658">USB</text>
+            <text x="548" y="109" font-size="11.5" fill="#6c6658">mpremote</text>
+            <path d="M466 236H540V164H610" stroke="#17150f" stroke-width="1.5" fill="none" marker-end="url(#ar)"/>
+            <text x="548" y="206" font-size="11.5" fill="#6c6658">USB</text>
+            <path d="M378 98V202" stroke="#8a6318" stroke-width="1.5" stroke-dasharray="5 4" fill="none" marker-start="url(#ar)" marker-end="url(#ar)"/>
+            <text x="390" y="138" font-size="11.5" fill="#8a6318">127.0.0.1 link,</text>
+            <text x="390" y="153" font-size="11.5" fill="#8a6318">when VS Code</text>
+            <text x="390" y="168" font-size="11.5" fill="#8a6318">has the port</text>
+            <!-- nodes -->
+            <rect x="10" y="30" width="176" height="68" rx="3" fill="#faf8f2" stroke="#17150f" stroke-width="1.5"/>
+            <text x="28" y="58" font-size="15" font-weight="600">Claude</text>
+            <text x="28" y="80" font-size="11.5" fill="#6c6658">Code · Desktop · MCP</text>
+            <rect x="290" y="30" width="176" height="68" rx="3" fill="#faf8f2" stroke="#17150f" stroke-width="1.5"/>
+            <text x="308" y="58" font-size="15" font-weight="600">mpywb</text>
+            <text x="308" y="80" font-size="11.5" fill="#6c6658">plugin · MCP server</text>
+            <rect x="290" y="202" width="176" height="68" rx="3" fill="#faf8f2" stroke="#17150f" stroke-width="1.5"/>
+            <text x="308" y="230" font-size="15" font-weight="600">VS Code</text>
+            <text x="308" y="252" font-size="11.5" fill="#6c6658">MPY Workbench</text>
+            <rect x="610" y="112" width="160" height="76" rx="6" fill="#11100e" stroke="#d4a95a" stroke-width="2"/>
+            <text x="628" y="142" font-size="15" font-weight="600" fill="#ede7d9">Board</text>
+            <text x="628" y="164" font-size="11.5" fill="#9d9483">ESP32 · Pico · …</text>
+            <circle cx="754" cy="128" r="3.5" fill="#d4a95a"/>
+          </g>
+        </svg>
+        <figcaption><b>Fig. 3</b> Typical setup. Without VS Code, the plugin opens the port itself, only during each call.</figcaption>
+      </figure>
+
+      <div class="session" aria-label="Example session">
+        <div class="hd">Example session</div>
+        <div class="msg you"><div class="who">you</div><div class="t">Blink the LED on pin 2 every half second, and print the board's temperature.</div></div>
+        <div class="msg"><div class="who">claude</div><div class="t">Writing <code>main.py</code> and running it with <code>run_file</code>…
+          <div class="out"><span class="e">Traceback (most recent call last):
   File "main.py", line 7, in &lt;module&gt;
 AttributeError: 'module' object has no attribute 'temperature'</span></div>
-        On this ESP32-S3 the sensor is <code>esp32.mcu_temperature()</code>. Fixed and ran it again:
-        <div class="out">temp: 41 °C
+          On this ESP32-S3 the sensor is <code>esp32.mcu_temperature()</code>. Fixed and ran it again:
+          <div class="out">temp: 41 °C
 temp: 41 °C</div></div></div>
-    </div>
+      </div>
 
-    <div class="tools">
-      <div class="tool"><code>run_file</code><span>Upload if changed and run as __main__</span></div>
-      <div class="tool"><code>run_code</code><span>Run a few lines, like the REPL</span></div>
-      <div class="tool"><code>read_output</code><span>Read what a running program prints</span></div>
-      <div class="tool"><code>stop</code><span>Ctrl-C the running program</span></div>
-      <div class="tool"><code>soft_reset</code><span>Clear memory and modules</span></div>
-      <div class="tool"><code>upload</code><span>Files or folders, checked by SHA-256</span></div>
-      <div class="tool"><code>diff</code><span>Project vs board, or a line diff</span></div>
-      <div class="tool"><code>sync</code><span>Make the board match the project</span></div>
-      <div class="tool"><code>list_files</code><span>Browse the board's filesystem</span></div>
-      <div class="tool"><code>read_file</code><span>Read a file from the board</span></div>
-      <div class="tool"><code>board_info</code><span>Version, chip, free RAM and flash</span></div>
-      <div class="tool"><code>list_ports</code><span>Find the board on USB</span></div>
-    </div>
-  </div>
-</section>
-
-<section id="faq">
-  <div class="wrap">
-    <div class="eyebrow">// FAQ</div>
-    <h2>Good to know.</h2>
-    <div class="faq">
-      <details><summary>Which boards work?</summary><p>Any board running MicroPython over USB serial: ESP32 (S2, S3, C3…), Raspberry Pi Pico and Pico W, and others. It's tested most on an ESP32-S3. Boards with a CP210x, CH340 or FTDI USB chip are opened without resetting them.</p></details>
-      <details><summary>Can VS Code and Claude use the board at the same time?</summary><p>Yes, from extension 0.4.5. While the extension holds the port, it shares its connection with the Claude plugin over <code>127.0.0.1</code> with a random token, so neither has to release the board.</p></details>
-      <details><summary>What does it send over the internet?</summary><p>Nothing about you or your code. The only network use is installing mpremote from PyPI if it's missing. Everything else stays between your computer and the board. See the <a href="https://github.com/DanielBustillos/mpy-workbench/blob/main/plugin/PRIVACY.md" style="text-decoration:underline">privacy policy</a>.</p></details>
-      <details><summary>Can it delete files on my board?</summary><p>Only when you ask. <code>sync</code> uploads files that differ or are missing and keeps everything else. <code>sync --delete</code> also removes board files that aren't in the project; try <code>--dry-run</code> first.</p></details>
-      <details><summary>Windows?</summary><p>Yes. If <code>python3</code> doesn't exist there, set <code>MPYWB_PYTHON=python</code> for the Claude plugin. The extension finds Python by itself.</p></details>
+      <div class="sub-h">Pin description: MCP tools</div>
+      <table class="tbl">
+        <thead><tr><th>Pin</th><th>Tool</th><th>Function</th></tr></thead>
+        <tbody>
+          <tr><td class="pin">01</td><td><code>run_file</code></td><td>Upload if changed and run as <span class="mono">__main__</span></td></tr>
+          <tr><td class="pin">02</td><td><code>run_code</code></td><td>Run a few lines, like the REPL</td></tr>
+          <tr><td class="pin">03</td><td><code>read_output</code></td><td>Read what a running program prints</td></tr>
+          <tr><td class="pin">04</td><td><code>stop</code></td><td>Ctrl-C the running program</td></tr>
+          <tr><td class="pin">05</td><td><code>soft_reset</code></td><td>Clear memory and modules</td></tr>
+          <tr><td class="pin">06</td><td><code>upload</code></td><td>Files or folders, checked by SHA-256</td></tr>
+          <tr><td class="pin">07</td><td><code>diff</code></td><td>Project vs board, or a line diff</td></tr>
+          <tr><td class="pin">08</td><td><code>sync</code></td><td>Make the board match the project</td></tr>
+          <tr><td class="pin">09</td><td><code>list_files</code></td><td>Browse the board's filesystem</td></tr>
+          <tr><td class="pin">10</td><td><code>read_file</code></td><td>Read a file from the board</td></tr>
+          <tr><td class="pin">11</td><td><code>board_info</code></td><td>Version, chip, free RAM and flash</td></tr>
+          <tr><td class="pin">12</td><td><code>list_ports</code></td><td>Find the board on USB</td></tr>
+        </tbody>
+      </table>
     </div>
   </div>
 </section>
 
+<section class="sec" id="faq">
+  <div class="wrap cols">
+    <div class="rail"><div class="n">04</div><h2>Application notes</h2></div>
+    <div class="notes">
+      <details><summary><span class="an">AN-1</span>Which boards work?</summary><p>Any board running MicroPython over USB serial: ESP32 (S2, S3, C3…), Raspberry Pi Pico and Pico W, and others. It's tested most on an ESP32-S3. Boards with a CP210x, CH340 or FTDI USB chip are opened without resetting them.</p></details>
+      <details><summary><span class="an">AN-2</span>Can VS Code and Claude use the board at the same time?</summary><p>Yes, from extension 0.4.5. While the extension holds the port, it shares its connection with the Claude plugin over <span class="ic">127.0.0.1</span> with a random token, so neither has to release the board.</p></details>
+      <details><summary><span class="an">AN-3</span>What does it send over the internet?</summary><p>Nothing about you or your code. The only network use is installing mpremote from PyPI if it's missing. Everything else stays between your computer and the board. See the <a href="https://github.com/DanielBustillos/mpy-workbench/blob/main/plugin/PRIVACY.md">privacy policy</a>.</p></details>
+      <details><summary><span class="an">AN-4</span>Can it delete files on my board?</summary><p>Only when you ask. <span class="ic">sync</span> uploads files that differ or are missing and keeps everything else. <span class="ic">sync --delete</span> also removes board files that aren't in the project; try <span class="ic">--dry-run</span> first.</p></details>
+      <details><summary><span class="an">AN-5</span>Windows?</summary><p>Yes. If <span class="ic">python3</span> doesn't exist there, set <span class="ic">MPYWB_PYTHON=python</span> for the Claude plugin. The extension finds Python by itself.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<div class="edge top"></div>
 <section class="final">
   <div class="wrap">
-    <h2>Plug in a board and press save.</h2>
-    <div class="cta">
-      <a class="btn primary" href="vscode:extension/DanielBucam.mpy-workbench">Install for VS Code</a>
-      <a class="btn" href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench">Marketplace page</a>
-      <a class="btn" href="https://github.com/DanielBustillos/mpy-workbench">★ Star on GitHub</a>
+    <h2>Plug in a board and <span>press save.</span></h2>
+    <div class="btns">
+      <a class="btn gold" href="vscode:extension/DanielBucam.mpy-workbench">Install for VS Code</a>
+      <a class="btn ghost" href="https://github.com/DanielBustillos/mpy-workbench">★ Star on GitHub</a>
     </div>
   </div>
 </section>
-
 <footer>
   <div class="wrap">
     <span>MPY Workbench · MIT · by <a href="https://github.com/DanielBustillos">Daniel Bustillos</a></span>
-    <div>
+    <nav aria-label="Links">
       <a href="https://github.com/DanielBustillos/mpy-workbench/blob/main/docs/GUIDE.md">Guide</a>
-      <a href="https://github.com/DanielBustillos/mpy-workbench/issues">Issues</a>
+      <a href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench">Marketplace</a>
       <a href="https://pypi.org/project/mpy-workbench/">PyPI</a>
-    </div>
+      <a href="https://github.com/DanielBustillos/mpy-workbench/issues">Issues</a>
+    </nav>
   </div>
 </footer>
 
 <script>
-// tabs
-const tabs=[...document.querySelectorAll('.tab')];
-tabs.forEach(t=>t.addEventListener('click',()=>{
-  tabs.forEach(x=>{x.setAttribute('aria-selected',x===t);document.getElementById(x.getAttribute('aria-controls')).hidden=x!==t;});
-}));
-// copy buttons
 document.querySelectorAll('.code').forEach(box=>{
-  const b=document.createElement('button');b.className='copy';b.textContent='copy';
+  const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='copy';
   b.onclick=async()=>{
     const text=box.querySelector('pre').innerText.split('\n').filter(l=>!/^\s*#/.test(l)).map(l=>l.replace(/\s+#.*$/,'')).join('\n').trim();
     try{await navigator.clipboard.writeText(text);b.textContent='copied';b.classList.add('ok');setTimeout(()=>{b.textContent='copy';b.classList.remove('ok')},1500)}catch(e){}
