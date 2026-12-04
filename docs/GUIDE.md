@@ -57,7 +57,7 @@ The **Files** view shows your project's files and the board's in one tree. Each 
 
 ### Sync
 
-The **Sync utilities** view has auto-sync on save (on or off for this folder), Upload all, Download all, Edit .mpyignore and Clear Device Files. The **Files** view title has Refresh, Select port and a **☰** menu with New file and New folder. Open REPL, Soft Reset and Interrupt are in the editor title and the board item in the status bar.
+The **Sync utilities** view has auto-sync on save (on or off for this folder), Upload all, Download all and Clear Device Files. The **Files** view title has Refresh, Select port and a **☰** menu with New file and New folder. Open REPL, Soft Reset and Interrupt are in the editor title and the board item in the status bar.
 
 - **Upload all files (Local → Board)**: uploads every file not listed in `.mpyignore` that differs from the board copy.
 - **Download all files (Board → Local)**: copies the board files that differ to your project, overwriting local copies.
@@ -100,7 +100,7 @@ Settings live under **MPY Workbench** in VS Code settings. The most useful ones:
 <details>
 <summary><b>Project files, subfolders and symlinks</b></summary>
 
-- Nothing is written to your project unless you choose **Edit .mpyignore**, (in Sync utilities), which creates `.mpy-workbench/.mpyignore` (files never uploaded). Auto-sync on save is remembered per folder by VS Code, and is off in every folder until you turn it on there, so opening another project never uploads anything. `.mpy-workbench/config.json` from older versions is still read; **Remove .mpy-workbench Folder from This Project** (Command Palette) deletes the folder.
+- Nothing is written to your project unless you choose **MPY Workbench: Edit .mpyignore** in the Command Palette, which creates `.mpy-workbench/.mpyignore` (files never uploaded). Auto-sync on save is remembered per folder by VS Code, and is off in every folder until you turn it on there, so opening another project never uploads anything. `.mpy-workbench/config.json` from older versions is still read; **Remove .mpy-workbench Folder from This Project** (Command Palette) deletes the folder.
 - With `mpyWorkbench.localRoot` set to `device`, only that folder is mirrored to the board. Docs, tests and tooling stay local, and `.mpyignore` patterns are relative to that folder.
 - Symlinked files and folders are uploaded as real files, so you can link shared libraries into your project. **Download all** never writes through a local symlink, so the originals stay untouched.
 
