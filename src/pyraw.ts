@@ -1,9 +1,12 @@
+import * as mp from "./mpremote";
 import { execFile } from "node:child_process";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { getPythonPath } from "./pythonInterpreter";
 
 export async function listDirPyRaw(dirPath: string): Promise<{ name: string; isDir: boolean }[]> {
+  // The board link holds the port: list through it instead of a second process
+  if (mp.boardLinkEnabled()) return mp.lsTyped(dirPath);
   const cfg = vscode.workspace.getConfiguration();
   const connect = cfg.get<string>("mpyWorkbench.connect", "auto") || "auto";
   if (!connect || connect === "auto") throw new Error("No fixed serial port selected");

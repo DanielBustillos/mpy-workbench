@@ -346,6 +346,12 @@
         "category": "MPY Workbench"
       },
       {
+        "command": "mpyWorkbench.releasePort",
+        "title": "Release Serial Port",
+        "category": "MPY Workbench",
+        "icon": "$(debug-disconnect)"
+      },
+      {
         "command": "mpyWorkbench.uploadPending",
         "title": "Upload Pending Files",
         "category": "MPY Workbench",
@@ -697,6 +703,11 @@
           "type": "string",
           "default": "/",
           "description": "Root path to show on device (e.g. /, /lib)"
+        },
+        "mpyWorkbench.boardLink": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep the board's serial port open in one background process (much faster: no new mpremote process, port opening and soft reset per action) and use one \"MPY Board\" terminal for Run file and the REPL. Turn off to use one mpremote process per action, as before 0.4.0. Use \"Release Serial Port\" to let another program use the board."
         },
         "mpyWorkbench.usePyRawList": {
           "type": "boolean",

@@ -6,6 +6,7 @@ import { getPythonPath, reportMissingMpremote } from "./pythonInterpreter";
 import { log } from "./logger";
 import { MIN_DELTA_BYTES, checkDeltaResult, planDeltaUpload } from "./deltaUpload";
 import { BaseStore } from "./baseStore";
+import { BoardLink, LinkUnavailableError } from "./boardLink";
 import { MIN_COMPRESS_BYTES, MIN_BASE64_BYTES, sendsFasterAsBase64, checkCompressedUpload, isMissingDeflate, planCompressedUpload } from "./compressedUpload";
 import { CopyPair, MAX_PATHS_PER_HASH_QUERY, buildCopyBatches, buildHashListCode, buildMakeFoldersCode, chunk, countUpToDate, foldersToCreate, parseHashList } from "./batchTransfer";
 import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, buildRenameCode, buildStatCode, parseBoardFileProbe, parseRenameResult, parseStatResult } from "./boardRun";
@@ -143,7 +144,111 @@ export function getMpremoteExecOptions(overrides?: { cwd?: string }): { encoding
 /** Maximum time to wait for another operation on the same port before giving up. */
 const MAX_PORT_WAIT_MS = 120_000;
 
+// ---------------------------------------------------------------------------
+// Board link: one process that keeps the port open (python/mpywb_link.py). Every
+// runMpremote call for a specific port goes through it when it is enabled.
+
+let link: BoardLink | undefined;
+let linkStarting: Promise<BoardLink> | undefined;
+/** Set when the link cannot run here (e.g. pyserial missing): use mpremote processes. */
+let linkUnavailable = false;
+const linkCreatedListeners: Array<(l: BoardLink) => void> = [];
+
+export function boardLinkEnabled(): boolean {
+  return !linkUnavailable && vscode.workspace.getConfiguration().get<boolean>("mpyWorkbench.boardLink", true);
+}
+
+/** Called with every new link, so the board terminal can show its output. */
+export function onBoardLinkCreated(listener: (l: BoardLink) => void): { dispose(): void } {
+  linkCreatedListeners.push(listener);
+  return { dispose: () => { const i = linkCreatedListeners.indexOf(listener); if (i >= 0) linkCreatedListeners.splice(i, 1); } };
+}
+
+/** The open link, if any (it may be for another port). */
+export function currentBoardLink(): BoardLink | undefined {
+  return link && !link.closed ? link : undefined;
+}
+
+/** The link for `port`, started if needed. Rejects like mpremote when the port is busy. */
+export async function getBoardLink(port: string): Promise<BoardLink> {
+  if (link && !link.closed && link.port === port) return link;
+  if (linkStarting) {
+    const l = await linkStarting.catch(() => undefined);
+    if (l && !l.closed && l.port === port) return l;
+  }
+  if (link && !link.closed) await link.close();
+  linkStarting = (async () => {
+    const ws = vscode.workspace.workspaceFolders?.[0];
+    const python = await getPythonPath(ws);
+    const script = path.join(__dirname, "..", "python", "mpywb_link.py");
+    const l = new BoardLink(port, python, script, getMpremoteExecOptions().env);
+    try {
+      await l.start();
+    } catch (e) {
+      if (e instanceof LinkUnavailableError) {
+        linkUnavailable = true;
+        log.warn(`Board link unavailable, using one mpremote process per operation: ${e.message}`);
+      }
+      throw e;
+    }
+    l.onClose(reason => log.info(`Board link on ${port} closed: ${reason}`));
+    log.info(`Board link open on ${port}`);
+    link = l;
+    for (const cb of linkCreatedListeners) { try { cb(l); } catch { /* ignore */ } }
+    return l;
+  })();
+  try {
+    return await linkStarting;
+  } finally {
+    linkStarting = undefined;
+  }
+}
+
+/** Releases the port held by the link. */
+export async function closeBoardLink(): Promise<void> {
+  const l = link;
+  link = undefined;
+  if (l && !l.closed) await l.close();
+}
+
+const LINK_RETRY_ERRORS = ["failed to access", "device not configured", "device disconnected"];
+
+/** runMpremote through the link; throws LinkUnavailableError to fall back to mpremote. */
+async function runViaLink(port: string, args: string[], retries: number): Promise<{ stdout: string; stderr: string }> {
+  for (let attempt = 0; ; attempt++) {
+    let r;
+    try {
+      const l = await getBoardLink(port);
+      r = await l.args(args);
+    } catch (e: any) {
+      if (e instanceof LinkUnavailableError) throw e;
+      const msg = String(e?.message ?? e);
+      // A board that is unplugged or being reset comes back after a moment
+      if (attempt < retries && LINK_RETRY_ERRORS.some(t => msg.toLowerCase().includes(t))) {
+        await new Promise(res => setTimeout(res, 500 * (attempt + 1)));
+        continue;
+      }
+      throw e;
+    }
+    if (r.rc === 0) return { stdout: r.stdout, stderr: r.stderr };
+    // Unlike mpremote's exit error, keep the board's output (e.g. a traceback) in the message
+    throw new Error((r.stderr + r.stdout).trim() || "mpremote error");
+  }
+}
+
 export function runMpremote(args: string[], opts: { cwd?: string; retryOnFailure?: boolean } = {}): Promise<{ stdout: string; stderr: string }>{
+  const port = args[0] === "connect" ? args[1] : undefined;
+  if (port && port !== "auto" && port !== "list" && !args.includes("repl") && boardLinkEnabled()) {
+    const rest = args.slice(2);
+    return runViaLink(port, rest, opts.retryOnFailure !== false ? 2 : 0).catch(e => {
+      if (e instanceof LinkUnavailableError) return runMpremoteProcess(args, opts);
+      throw e;
+    });
+  }
+  return runMpremoteProcess(args, opts);
+}
+
+function runMpremoteProcess(args: string[], opts: { cwd?: string; retryOnFailure?: boolean } = {}): Promise<{ stdout: string; stderr: string }>{
   return new Promise((resolve, reject) => {
     const maxRetries = opts.retryOnFailure !== false ? 2 : 0;
     let attempt = 0;
@@ -1913,5 +2018,6 @@ export function cpManyFromDevice(files: { local: string; device: string }[], onP
 export function cleanupConnections(): void {
   connectionManager.stop();
   cancelAll();
+  void closeBoardLink();
 }
 

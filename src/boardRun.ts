@@ -75,7 +75,7 @@ export function decideRun(info: BoardFileInfo, localSha256: string): RunDecision
  * so tracebacks name the file and VS Code can open it with Ctrl+click. Firmware
  * without compile() runs the source as is.
  */
-export function buildBoardRunCode(devicePath: string, traceName: string, expectedSha256?: string): string {
+export function buildBoardRunCode(devicePath: string, traceName: string, expectedSha256?: string, opts: { shareGlobals?: boolean } = {}): string {
   const run = [
     `_s = open(${pyStr(devicePath)}).read()`,
     "try:",
@@ -83,7 +83,8 @@ export function buildBoardRunCode(devicePath: string, traceName: string, expecte
     "except NameError:",
     " _c = _s",
     "del _s",
-    "exec(_c, {'__name__': '__main__'})",
+    // shareGlobals: the program's variables stay in the REPL afterwards (board link)
+    opts.shareGlobals ? "exec(_c, globals())" : "exec(_c, {'__name__': '__main__'})",
   ];
   if (!expectedSha256) return run.join("\n");
   // Guard: run only if the board copy is the file the extension uploaded. F5 skips
@@ -192,5 +193,7 @@ export function parseStatResult(stdout: string): BoardStat | null {
   const m = /^(\d+):(\d+)$/.exec(rest);
   if (!m) throw new Error(`Unexpected answer from the board: ${line}`);
   const mode = Number(m[1]);
-  return { mode, size: Number(m[2]), isDir: (mode & 0x4000) !== 0 };
+  const isDir = (mode & 0x4000) !== 0;
+  // Folders have no size; some ports report leftover memory there
+  return { mode, size: isDir ? 0 : Number(m[2]), isDir };
 }

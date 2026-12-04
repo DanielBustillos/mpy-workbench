@@ -35,6 +35,7 @@ import {
 } from "./mpremoteCommands";
 import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython } from "./pythonInterpreter";
 import { log } from "./logger";
+import { initBoardTerminal } from "./boardTerminal";
 import { syncRelative } from "./syncRoot";
 import { PendingUploads, PendingUpload } from "./pendingUploads";
 import { SyncIndicator, shortError, uploadFailureMessage } from "./syncIndicator";
@@ -48,6 +49,12 @@ export function activate(context: vscode.ExtensionContext) {
   // Copies of the large files last uploaded, kept per workspace so that after a
   // restart a save still sends only what changed
   mp.setBoardContentStore(path.join((context.storageUri ?? context.globalStorageUri).fsPath, "board-content"));
+  // One terminal for Run file and the REPL, fed by the board link
+  initBoardTerminal(context);
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
+    // Another port, or the link turned off: release the port held now
+    if (e.affectsConfiguration("mpyWorkbench.connect") || e.affectsConfiguration("mpyWorkbench.boardLink")) void mp.closeBoardLink();
+  }));
   // Helper to get workspace folder or throw error
   function getWorkspaceFolder(): vscode.WorkspaceFolder {
     const ws = vscode.workspace.workspaceFolders?.[0];
@@ -696,6 +703,10 @@ export function activate(context: vscode.ExtensionContext) {
       await flushPendingUploads(false);
     }),
     vscode.commands.registerCommand("mpyWorkbench.uploadPending", () => flushPendingUploads(true)),
+    vscode.commands.registerCommand("mpyWorkbench.releasePort", async () => {
+      await mp.closeBoardLink();
+      vscode.window.setStatusBarMessage("Board: serial port released (it reconnects on the next action)", 4000);
+    }),
     vscode.commands.registerCommand("mpyWorkbench.softReset", softReset),
 
     vscode.commands.registerCommand("mpyWorkbench.uploadToBoard", async (node?: LocalFileNode) => {
