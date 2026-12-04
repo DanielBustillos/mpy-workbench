@@ -1,0 +1,15 @@
+{
+  "name": "mpy-workbench",
+  "description": "MicroPython tools for Claude Code: run, upload and debug code on an ESP32, Raspberry Pi Pico or other board over USB.",
+  "owner": {
+    "name": "Daniel Bustillos",
+    "url": "https://github.com/DanielBustillos"
+  },
+  "plugins": [
+    {
+      "name": "mpy-workbench",
+      "source": "./plugin",
+      "description": "Run, upload and debug MicroPython on an ESP32, Raspberry Pi Pico or other board over USB."
+    }
+  ]
+}

@@ -22,3 +22,7 @@ assets/**
 
 # Detailed guide: read on GitHub
 docs/**
+
+# Claude Code plugin (its own package)
+plugin/**
+.claude-plugin/**

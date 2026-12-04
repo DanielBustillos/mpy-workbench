@@ -1,0 +1,253 @@
+"""Talks to a MicroPython board over its serial port with mpremote's own transport.
+
+Each operation opens the port, does its work and closes it again, so other tools (the
+VS Code extension, Thonny, a serial monitor) can use the board between calls. A program
+started with run(..., stop_at_timeout=False) keeps running after the port is closed;
+the next operation that needs the REPL stops it with Ctrl-C.
+"""
+import hashlib
+import os
+import time
+
+from . import deps
+from .codegen import clean_traceback, info_code, make_dirs_code, parse_info, split_raw_output
+
+# USB vendor IDs of boards and USB-serial chips MicroPython boards use
+KNOWN_VIDS = {
+    0x2E8A: "Raspberry Pi",
+    0x303A: "Espressif",
+    0x10C4: "Silicon Labs CP210x",
+    0x1A86: "WCH CH340",
+    0x0403: "FTDI",
+    0xF055: "MicroPython",
+    0x239A: "Adafruit",
+    0x1B4F: "SparkFun",
+    0x2341: "Arduino",
+}
+MAX_OUTPUT = 64 * 1024
+
+
+class BoardError(Exception):
+    """Something the user (or the agent) can act on; the message says what."""
+
+
+def list_ports():
+    deps.ensure()
+    from serial.tools import list_ports as lp
+
+    out = []
+    for p in lp.comports():
+        vid = getattr(p, "vid", None)
+        out.append({
+            "port": p.device,
+            "description": p.description or "",
+            "maker": KNOWN_VIDS.get(vid, ""),
+            "likely_micropython": vid in KNOWN_VIDS,
+        })
+    return out
+
+
+def pick_port(port=None):
+    """The port to use: the one given, $MPYWB_PORT, or the only board plugged in."""
+    port = port or os.environ.get("MPYWB_PORT")
+    if port:
+        return port
+    likely = [p for p in list_ports() if p["likely_micropython"]]
+    if len(likely) == 1:
+        return likely[0]["port"]
+    if not likely:
+        raise BoardError("No MicroPython board found on USB. Plug it in (with a data cable), or pass the port explicitly; list_ports shows every serial port.")
+    raise BoardError("Several boards are plugged in: %s. Say which port to use." % ", ".join(p["port"] for p in likely))
+
+
+def _port_error(port, e):
+    text = str(e)
+    low = text.lower()
+    if "busy" in low or "lock" in low or "access is denied" in low or "permission" in low and "denied" in low and os.name == "nt":
+        return ("The port %s is in use by another program. If VS Code with MPY Workbench is open, run "
+                "\"MPY Workbench: Release Serial Port\" there; otherwise close Thonny, a serial monitor or "
+                "another mpremote. (%s)" % (port, text))
+    if "permission denied" in low:
+        return "No permission to open %s. On Linux, add yourself to the dialout group (then log in again). (%s)" % (port, text)
+    if "no such file" in low or "could not open port" in low or "filenotfound" in low:
+        return "The port %s does not exist (anymore). Is the board plugged in? (%s)" % (port, text)
+    return "Could not open %s: %s" % (port, text)
+
+
+class Board:
+    def __init__(self, port):
+        deps.ensure()
+        from mpremote.transport_serial import SerialTransport
+
+        self.port = port
+        try:
+            self.t = SerialTransport(port, baudrate=115200, exclusive=True)
+        except Exception as e:  # serial.SerialException, OSError…
+            raise BoardError(_port_error(port, e))
+        self.in_raw = False
+        self.leave_running = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        try:
+            if self.in_raw and not self.leave_running:
+                self.t.exit_raw_repl()  # back to the normal REPL, as other tools expect
+        except Exception:
+            pass
+        try:
+            self.t.close()
+        except Exception:
+            pass
+
+    def _raw(self):
+        if not self.in_raw:
+            from mpremote.transport import TransportError
+
+            try:
+                self.t.enter_raw_repl(soft_reset=False)  # Ctrl-C first: stops a running program
+            except TransportError as e:
+                raise BoardError("The board on %s does not answer (is it running MicroPython?): %s" % (self.port, e))
+            self.in_raw = True
+
+    def exec_quiet(self, code):
+        """Runs short helper code and returns its output; raises BoardError if it fails."""
+        r = self.run(code, timeout=10, stop_at_timeout=True)
+        if r["error"]:
+            raise BoardError(r["error"].strip())
+        return r["output"]
+
+    def run(self, code, timeout=10.0, stop_at_timeout=False):
+        """Runs `code` on the board and waits for it to end, at most `timeout` seconds.
+        Then either stops it with Ctrl-C (stop_at_timeout) or leaves it running.
+        Returns output (stdout), error (traceback), finished, still_running, stopped."""
+        self._raw()
+        self.t.exec_raw_no_follow(code)
+        ser = self.t.serial
+        data = bytearray()
+        deadline = time.monotonic() + timeout
+        stop_deadline = None
+        stopped = False
+        while True:
+            n = ser.in_waiting
+            if n:
+                data.extend(ser.read(n))
+                if len(data) > 2 * MAX_OUTPUT:
+                    # keep the end; the markers we look for are always at the end
+                    del data[: len(data) - MAX_OUTPUT]
+            else:
+                time.sleep(0.01)
+            out, err, done = split_raw_output(bytes(data))
+            if done:
+                break
+            now = time.monotonic()
+            if stop_deadline is None and now >= deadline:
+                if not stop_at_timeout:
+                    self.leave_running = True
+                    return self._result(out, err, finished=False, still_running=True, stopped=False)
+                ser.write(b"\x03")
+                stopped = True
+                stop_deadline = now + 5
+            elif stop_deadline is not None and now >= stop_deadline:
+                raise BoardError("The program did not stop after Ctrl-C. Reset the board (press its reset button).")
+        # The raw REPL ends each command with a ">" prompt
+        end = time.monotonic() + 0.5
+        while time.monotonic() < end:
+            if ser.in_waiting:
+                if ser.read(ser.in_waiting).endswith(b">"):
+                    break
+            else:
+                time.sleep(0.005)
+        return self._result(out, err, finished=True, still_running=False, stopped=stopped)
+
+    @staticmethod
+    def _result(out, err, finished, still_running, stopped):
+        def text(b):
+            s = b.decode("utf-8", "replace").replace("\r\n", "\n")
+            return s if len(s) <= MAX_OUTPUT else "…(earlier output cut)\n" + s[-MAX_OUTPUT:]
+
+        return {
+            "output": text(out),
+            "error": clean_traceback(text(err)),
+            "finished": finished,
+            "still_running": still_running,
+            "stopped": stopped,
+        }
+
+    def stop(self):
+        """Stops a running program (Ctrl-C) and leaves the board at the normal REPL."""
+        self._raw()
+
+    def soft_reset(self):
+        """Soft reset: clears the program's state and memory (boot.py runs, main.py does not)."""
+        self.t.enter_raw_repl(soft_reset=True)
+        self.in_raw = True
+
+    def watch(self, seconds):
+        """Reads what a running program prints, for `seconds`, without stopping it."""
+        ser = self.t.serial
+        data = bytearray()
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            n = ser.in_waiting
+            if n:
+                data.extend(ser.read(n))
+            else:
+                time.sleep(0.02)
+        self.leave_running = True
+        return data.decode("utf-8", "replace").replace("\r\n", "\n")[-MAX_OUTPUT:]
+
+    def info(self):
+        return parse_info(self.exec_quiet(info_code()))
+
+    def board_sha256(self, path):
+        """Hex SHA-256 of a board file, None if missing, "" if the board can't hash."""
+        self._raw()
+        try:
+            if not self.t.fs_exists(path):
+                return None
+            return self.t.fs_hashfile(path, "sha256").hex()
+        except Exception as e:
+            if "hashlib" in str(e) or "sha256" in str(e) or "AttributeError" in str(e):
+                return ""
+            raise
+
+    def put(self, local_path, device_path):
+        """Uploads one file unless the board already has the same bytes. The board copy
+        is checked by hash afterwards. Returns "uploaded" or "unchanged"."""
+        with open(local_path, "rb") as f:
+            data = f.read()
+        want = hashlib.sha256(data).hexdigest()
+        have = self.board_sha256(device_path)
+        if have == want:
+            return "unchanged"
+        parent = device_path.rsplit("/", 1)[0]
+        if parent:
+            self.exec_quiet(make_dirs_code(parent))
+        self._raw()
+        self.t.fs_writefile(device_path, data, chunk_size=256)
+        after = self.board_sha256(device_path)
+        if after not in ("", want):
+            raise BoardError("Upload of %s to %s did not verify (board hash %s, expected %s)." % (local_path, device_path, after, want))
+        return "uploaded"
+
+    def listdir(self, path):
+        self._raw()
+        out = []
+        for e in self.t.fs_listdir(path):
+            name = getattr(e, "name", None) or e[0]
+            mode = e[1]
+            size = e[3] if len(e) > 3 else 0
+            out.append({"name": name, "dir": bool(mode & 0x4000), "size": 0 if mode & 0x4000 else size})
+        out.sort(key=lambda x: (not x["dir"], x["name"].lower()))
+        return out
+
+    def read_text(self, path, limit=MAX_OUTPUT):
+        self._raw()
+        data = self.t.fs_readfile(path)
+        text = data.decode("utf-8", "replace")
+        return text if len(text) <= limit else text[:limit] + "\n…(cut at %d characters)" % limit
