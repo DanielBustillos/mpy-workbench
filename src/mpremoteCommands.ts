@@ -235,7 +235,16 @@ export function knowsBoardFile(devicePath: string): boolean { return boardPaths.
 export function rememberBoardSha(devicePath: string, sha256: string): void {
   boardSha.set(devicePath, sha256.toLowerCase());
   boardPaths.add(devicePath);
+  for (const l of boardShaListeners) { try { l(devicePath, sha256.toLowerCase()); } catch { /* ignore */ } }
 }
+const boardShaListeners: Array<(devicePath: string, sha256: string) => void> = [];
+/** Called each time a board file is known to have a hash (after an upload or a check). */
+export function onBoardShaRemembered(l: (devicePath: string, sha256: string) => void): { dispose(): void } {
+  boardShaListeners.push(l);
+  return { dispose: () => { const i = boardShaListeners.indexOf(l); if (i >= 0) boardShaListeners.splice(i, 1); } };
+}
+/** Hash of what this session last put on the board at `devicePath`, if known. */
+export function rememberedBoardSha(devicePath: string): string | undefined { return boardSha.get(devicePath); }
 /** Forget one board path (and anything under it), or everything when called without a path. */
 export function forgetBoardSha(devicePath?: string): void {
   if (devicePath === undefined) { boardSha.clear(); boardPaths.clear(); return; }

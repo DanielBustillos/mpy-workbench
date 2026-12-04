@@ -1,8 +1,8 @@
 # Manage the board's files
 
-The **Board Files** view shows what is stored on the board. The **Local Files** view shows your project folder.
+The **Files** view shows your project and the board in one tree. Each file has a mark: `✓` same on the board, `↑` to upload, `≠` different, `↓` only on the board.
 
-- Use the **☰** menu in each header (or right-click a file) to open, upload, download, rename or delete.
+- Hover a file for its buttons (compare, upload, download), or right-click it to rename or delete.
 - **Sync utilities** compares both sides and uploads or downloads what changed.
 - `main.py` and `boot.py` run by themselves every time the board starts.
 

@@ -8,6 +8,7 @@ import { MIN_DELTA_BYTES, checkDeltaResult, planDeltaUpload } from "./deltaUploa
 import { BaseStore } from "./baseStore";
 import { BoardLink, LinkUnavailableError } from "./boardLink";
 import { MIN_COMPRESS_BYTES, MIN_BASE64_BYTES, sendsFasterAsBase64, checkCompressedUpload, isMissingDeflate, planCompressedUpload } from "./compressedUpload";
+import { BoardEntry, buildBoardWalkCode, parseBoardWalk } from "./fileStatus";
 import { CopyPair, MAX_PATHS_PER_HASH_QUERY, buildCopyBatches, buildHashListCode, buildMakeFoldersCode, chunk, countUpToDate, foldersToCreate, parseHashList } from "./batchTransfer";
 import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, buildRenameCode, buildStatCode, parseBoardFileProbe, parseRenameResult, parseStatResult } from "./boardRun";
 
@@ -1906,6 +1907,12 @@ export async function makeFoldersFor(devicePaths: string[]): Promise<string[]> {
  * SHA-256 of board files, a few dozen per mpremote call: path → hex hash, null if
  * missing, undefined if the board cannot hash (or did not answer for that path).
  */
+/** Every file and folder under `root` on the board (one exec): path → size, folders size 0. */
+export async function boardWalk(root: string): Promise<Map<string, BoardEntry>> {
+  const { stdout } = await runMpremote(["connect", selectedConnect(), "exec", buildBoardWalkCode(root)], { retryOnFailure: true });
+  return parseBoardWalk(stdout);
+}
+
 export async function boardHashes(devicePaths: string[]): Promise<Map<string, string | null | undefined>> {
   const result = new Map<string, string | null | undefined>();
   if (devicePaths.length === 0) return result;

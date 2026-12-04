@@ -24,7 +24,7 @@
 
 - **⚡ Press F5, it runs on the board.** The file is saved, uploaded if it changed, and run as `__main__`. `Cmd+F2` / `Ctrl+F2` stops it. Just like Thonny.
 - **🔄 Save means upload.** With auto-sync on, every `Ctrl+S` puts the file on the board. A status bar indicator tells you it got there.
-- **📂 The board is just another folder.** Browse, open, rename, delete, upload and download from the **Board Files** view.
+- **📂 The board is just another folder.** See at a glance what differs, and open, rename, delete, upload and download from the **Files** view.
 - **🛟 Nothing gets lost.** If the board is busy, your change is kept as *pending* and uploaded as soon as the port is free.
 - **🧰 Real VS Code.** Your editor, extensions, Git, Copilot and themes, with no separate IDE to switch to.
 
@@ -72,12 +72,22 @@ Turn it on by clicking **MPY: AutoSync** in the status bar. Two dots next to it 
 
 **Changes saved while the board is busy** (for example while a program started with **Run file** holds the port) are never lost. They show up as **MPY: N pending** and are uploaded before the next **Run file**, after **Stop**, or when you click the item.
 
-### Board Files and Local Files
+### Files: your project and the board in one view
 
-- Open, create, rename, delete, upload and download files and folders on the device.
-- Files created in **Board Files** are uploaded on first save.
-- Uploading into subfolders creates any missing folders on the board.
-- The view tells you its state: *Reading files…*, *No files on the board*, or that the board can't be read.
+The **Files** view shows your project's files and the board's in one tree. Each file has a mark that says how it compares with the board, like Git's marks in the Explorer:
+
+| Mark | Meaning |
+|---|---|
+| `✓` | Same on the board |
+| `↑` | Changed here, or not on the board yet |
+| `≠` | Different on the board |
+| `↓` (gray) | Only on the board |
+| dimmed, no mark | Ignored by `.mpyignore` |
+
+- Folders take the color of what needs attention inside them.
+- Hover a file for its buttons: **Compare with Board** (side-by-side diff), **Upload**, **Download**, or **Delete from Board** for files that are only there. Right-click for new files and folders, rename and delete.
+- Marks follow you as you work: a save turns the file to `↑`, and back to `✓` as soon as the upload finishes.
+- With no port selected, the view shows your project files without marks.
 
 ### Sync utilities
 
@@ -153,7 +163,7 @@ In an untrusted workspace, `mpyWorkbench.pythonPath`, `mpyWorkbench.connect` and
 | *failed to access … (it may be in use by another program)* | Another app holds the port. Close other serial monitors, or press **Stop**. To let another app use the board, run **MPY Workbench: Release Serial Port**. |
 | *the board is busy running a program* | A program started with **Run file** is running. Press **Stop** or Ctrl-C in the **MPY Board** terminal. Saved changes are kept as pending. |
 | *mpremote not found* | Run **`MPY Workbench: Select Python Interpreter`** or `pip install -U mpremote`. |
-| Board Files is empty | Check the cable and port, and that no program is running. Then click **Refresh**. |
+| Files shows no marks, or *Can't read the board* | Check the cable and port, and that no program is running. Then click **Refresh**. |
 | Anything else | Open **`MPY Workbench: Show Log`**, enable `mpyWorkbench.debugLogging`, and [open an issue](https://github.com/DanielBustillos/mpy-workbench/issues) with the log. |
 
 ## Roadmap

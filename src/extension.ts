@@ -1,9 +1,9 @@
 
 import * as vscode from "vscode";
-import { Esp32Tree } from "./esp32Fs";
+import { FilesTree, FileNode } from "./filesView";
 import { ActionsTree } from "./actions";
 import { SyncTree } from "./syncView";
-import { LocalFilesTree, LocalFileNode } from "./localFilesView";
+import { LocalFileNode } from "./localFilesView";
 import { Esp32Node } from "./types";
 import * as mp from "./mpremote";
 import { refreshFileTreeCache, debugTreeParsing, debugFilesystemStatus, runMpremote } from "./mpremote";
@@ -33,7 +33,8 @@ import {
   forgetBoardSha,
   knowsBoardFile,
   getLastRunFile,
-  rerunLastFile
+  rerunLastFile,
+  onBoardShaRemembered
 } from "./mpremoteCommands";
 import { RunOnSave } from "./runOnSave";
 import { clearPythonCache, checkMpremoteAvailability, choosePythonInterpreter, describePython } from "./pythonInterpreter";
@@ -250,9 +251,25 @@ export function activate(context: vscode.ExtensionContext) {
     updatePortContext();
   }
 
-  const tree = new Esp32Tree();
-  const view = vscode.window.createTreeView("mpyWorkbenchFsView", { treeDataProvider: tree });
+  // One "Files" view: the project's files and the board's, each marked with how it
+  // compares with the board (replaces Board Files and Local Files)
+  const tree = new FilesTree({ runBoard: fn => withAutoSuspend(fn) });
+  const view = vscode.window.createTreeView<FileNode>("mpyWorkbenchFsView", { treeDataProvider: tree, showCollapseAll: true });
   tree.onRootStatus = (message) => { view.message = message; };
+  const filesWatcher = vscode.workspace.createFileSystemWatcher("**/*");
+  context.subscriptions.push(
+    view,
+    vscode.window.registerFileDecorationProvider(tree),
+    filesWatcher,
+    filesWatcher.onDidCreate(() => tree.localChanged()),
+    filesWatcher.onDidChange(() => tree.localChanged()),
+    filesWatcher.onDidDelete(() => tree.localChanged()),
+    // An upload just put this exact file on the board: mark it at once
+    onBoardShaRemembered((devicePath, sha) => tree.boardHas(devicePath, sha)),
+    vscode.workspace.onDidChangeConfiguration(e => {
+      if (["mpyWorkbench.connect", "mpyWorkbench.rootPath", "mpyWorkbench.localRoot"].some(k => e.affectsConfiguration(k))) tree.refreshAll();
+    })
+  );
 
   /** Context keys that check off the "Get Started" walkthrough steps. */
   async function updateSetupContext(): Promise<void> {
@@ -282,21 +299,24 @@ export function activate(context: vscode.ExtensionContext) {
 
   // Commands run from a view's ☰ menu get no item: they act on the view's selection.
   function selectedBoardNode(node: Esp32Node | undefined, required = true): Esp32Node | undefined {
-    const picked = node ?? view.selection.find((n): n is Esp32Node => typeof n === "object");
-    if (!picked && required) vscode.window.showInformationMessage("Select a file or folder in Board Files first.");
+    const picked = node ?? view.selection[0];
+    if (!picked && required) vscode.window.showInformationMessage("Select a file or folder in Files first.");
     return picked;
   }
   function selectedLocalNode(node: LocalFileNode | undefined): LocalFileNode | undefined {
-    const picked = node ?? localFilesView.selection[0];
-    if (!picked) vscode.window.showInformationMessage("Select a file or folder in Local Files first.");
+    const picked = node ?? view.selection[0];
+    if (!picked) vscode.window.showInformationMessage("Select a file or folder in Files first.");
+    else if ((picked as FileNode).onLocal === false) {
+      vscode.window.showInformationMessage(`${picked.name} is only on the board. Download it first.`);
+      return undefined;
+    }
     return picked;
   }
   const actionsTree = new ActionsTree();
   const actionsView = vscode.window.createTreeView("mpyWorkbenchActionsView", { treeDataProvider: actionsTree });
   const syncTree = new SyncTree();
   const syncView = vscode.window.createTreeView("mpyWorkbenchSyncView", { treeDataProvider: syncTree });
-  const localFilesTree = new LocalFilesTree();
-  const localFilesView = vscode.window.createTreeView("mpyWorkbenchLocalFilesView", { treeDataProvider: localFilesTree });
+  const localFilesTree = tree;
   const decorations = new Esp32DecorationProvider();
   context.subscriptions.push(vscode.window.registerFileDecorationProvider(decorations));
   // Export decorations for use in other modules
@@ -567,7 +587,6 @@ export function activate(context: vscode.ExtensionContext) {
     view,
     actionsView,
     syncView,
-    localFilesView,
     vscode.commands.registerCommand("mpyWorkbench.showLog", () => log.show()),
     vscode.commands.registerCommand("mpyWorkbench.selectPython", async () => {
       await choosePythonInterpreter();
@@ -577,9 +596,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidGrantWorkspaceTrust(() => clearPythonCache()),
     vscode.commands.registerCommand("mpyWorkbench.refresh", () => {
       // Clear cache and force next listing to come from device
-      tree.clearCache();
-      tree.enableRawListForNext();
-      tree.refreshTree();
+      tree.refreshAll();
     }),
     vscode.commands.registerCommand("mpyWorkbench.refreshFileTreeCache", async () => {
       try {
@@ -1398,6 +1415,21 @@ export function activate(context: vscode.ExtensionContext) {
         await vscode.window.showTextDocument(doc, { preview: false });
       } catch (err: any) {
         vscode.window.showErrorMessage(`Sync failed: ${err?.message ?? String(err)}`);
+      }
+    }),
+    vscode.commands.registerCommand("mpyWorkbench.compareWithBoard", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node || node.kind !== "file") return;
+      const abs = deviceToLocalAbs(node.path);
+      if (!abs) { vscode.window.showErrorMessage("No workspace folder open"); return; }
+      // The board copy goes to a temporary file; the diff shows it next to the local one
+      const tmp = vscode.Uri.joinPath(context.globalStorageUri, "compare", `${Date.now()}`, path.posix.basename(node.path));
+      try {
+        await fs.mkdir(path.dirname(tmp.fsPath), { recursive: true });
+        await withAutoSuspend(() => mp.cpFromDevice(node!.path, tmp.fsPath));
+        await vscode.commands.executeCommand("vscode.diff", tmp, vscode.Uri.file(abs), `${node.name} (board ↔ this computer)`);
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Could not read ${node.path} from the board: ${err?.message ?? String(err)}`);
       }
     }),
     vscode.commands.registerCommand("mpyWorkbench.delete", async (node?: Esp32Node) => {
