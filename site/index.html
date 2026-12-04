@@ -56,21 +56,25 @@ code,pre,.mono{font-family:var(--mono)}
 .btn.line{border-color:var(--rule2);color:var(--ink)}
 .btn.line:hover{border-color:var(--ink)}
 .btns{display:flex;gap:12px;flex-wrap:wrap}
-.key{font:500 .82em var(--mono);border:1px solid #4a4335;border-bottom-width:2px;border-radius:4px;padding:1px 6px;background:#1d1a15;color:var(--on-pcb);white-space:nowrap}
 
 /* ---- hero (the board) ---- */
 .hero{background:var(--pcb);color:var(--on-pcb);position:relative}
 .hero .wrap{display:grid;grid-template-columns:1.08fr .92fr;gap:56px;align-items:center;padding-top:76px;padding-bottom:92px}
 @media (max-width:920px){.hero .wrap{grid-template-columns:minmax(0,1fr);gap:40px;padding-top:56px}}
-.docline{display:flex;flex-wrap:wrap;gap:6px 16px;font:500 12.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--gold-hi)}
-.docline span{color:var(--on-pcb-mute)}
-h1{font:700 clamp(42px,5.8vw,76px)/.98 var(--cond);letter-spacing:-.015em;margin:22px 0 24px}
-h1 .hl{color:var(--gold-hi);position:relative;white-space:nowrap}
-h1 .hl::after{content:"";position:absolute;left:0;right:0;bottom:-.06em;height:3px;
-  background:var(--gold-hi);opacity:.55}
-.lead{color:var(--on-pcb2);font-size:clamp(17px,1.75vw,19.5px);max-width:560px;margin-bottom:32px}
-.lead b{color:var(--on-pcb);font-weight:500}
-.hero .meta{margin-top:22px;font:12.5px var(--mono);color:var(--on-pcb-mute)}
+h1{font:700 clamp(54px,7.4vw,96px)/.9 var(--cond);letter-spacing:-.02em;margin:0 0 22px}
+.lead{color:var(--on-pcb2);font-size:clamp(17px,1.75vw,19.5px);max-width:560px}
+.tblock{display:grid;grid-template-columns:1fr 1fr;border:1px solid #4a4335;margin:30px 0 22px;max-width:600px}
+.tblock div{padding:9px 13px 10px;border-right:1px solid #2f2a21;border-bottom:1px solid #2f2a21}
+.tblock div:nth-child(2n){border-right:0}
+.tblock div:nth-last-child(-n+2){border-bottom:0}
+.tblock dt{font:500 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--on-pcb-mute)}
+.tblock dd{font-size:14.5px;line-height:1.45;color:var(--on-pcb)}
+@media (max-width:560px){.tblock{grid-template-columns:1fr}.tblock div{border-right:0!important;border-bottom:1px solid #2f2a21!important}.tblock div:last-child{border-bottom:0!important}}
+.hero .code.cmd{max-width:600px;margin:0;background:#090807;border:1px solid #3a3428}
+.code.cmd pre::before{content:"$ ";color:#7f7765}
+.alt{margin-top:14px;font:13px var(--mono);color:var(--on-pcb-mute)}
+.alt a{color:var(--on-pcb);text-underline-offset:3px;text-decoration-color:#5a5140}
+.alt a:hover{color:var(--gold-hi);text-decoration-color:var(--gold-hi)}
 .board{margin:0;justify-self:center;width:100%;max-width:500px}
 .board svg{display:block;width:100%;height:auto}
 .board figcaption{margin-top:8px;text-align:center;font:12px var(--mono);color:var(--on-pcb-mute)}
@@ -82,8 +86,13 @@ h1 .hl::after{content:"";position:absolute;left:0;right:0;bottom:-.06em;height:3
 .edge.top{background:radial-gradient(circle at 12px 0,var(--gold-hi) 0 5px,transparent 5.6px) 0 0/24px 12px repeat-x,var(--pcb)}
 
 /* ---- datasheet sections ---- */
-.sec{padding:92px 0;border-top:1px solid var(--rule);scroll-margin-top:50px}
-.sec:first-of-type{border-top:0}
+.sec{padding:84px 0;scroll-margin-top:50px}
+/* section dividers drawn as a row of plated through-holes, pin 1 square, with a connector name */
+.hdr{display:flex;align-items:center;gap:10px;font:600 11px var(--mono);letter-spacing:.06em;color:var(--mute)}
+.hdr span{order:-1;min-width:22px}
+.hdr::before{content:"";flex:none;width:12px;height:12px;background:radial-gradient(circle,var(--paper) 0 2.3px,transparent 2.8px),var(--gold-hi);box-shadow:inset 0 0 0 1px #a77f35}
+.hdr::after{content:"";flex:1;height:14px;
+  background:radial-gradient(circle at 8px 7px,var(--paper) 0 2.3px,var(--gold-hi) 2.8px 5px,#a77f35 5px 5.6px,transparent 6px) 0 0/16px 14px;background-repeat:space no-repeat}
 .cols{display:grid;grid-template-columns:200px minmax(0,1fr);gap:56px}
 @media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr);gap:18px}}
 .rail{align-self:start;position:sticky;top:82px}
@@ -95,11 +104,11 @@ h1 .hl::after{content:"";position:absolute;left:0;right:0;bottom:-.06em;height:3
 .intro{color:var(--ink2);font-size:18px;max-width:680px}
 .sub-h{font:600 12.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:56px 0 16px;
   display:flex;align-items:center;gap:14px}
-.sub-h::after{content:"";flex:1;height:1px;background:var(--rule)}
+.sub-h::after{content:"";flex:1;height:8px;background:radial-gradient(circle at 4px 4px,var(--rule2) 0 2.2px,transparent 2.7px) 0 0/11px 8px repeat-x}
 
 /* figures */
 .fig{margin:40px 0 0}
-.frame{background:var(--pcb);padding:9px;border-radius:5px;box-shadow:0 1px 0 var(--rule2),0 26px 50px -30px rgba(23,21,15,.55)}
+.frame{background:radial-gradient(circle,#11100e 0 1.8px,var(--gold-hi) 2.3px 4px,transparent 4.5px) 0 0/16px 16px no-repeat,radial-gradient(circle,#11100e 0 1.8px,var(--gold-hi) 2.3px 4px,transparent 4.5px) 100% 0/16px 16px no-repeat,radial-gradient(circle,#11100e 0 1.8px,var(--gold-hi) 2.3px 4px,transparent 4.5px) 0 100%/16px 16px no-repeat,radial-gradient(circle,#11100e 0 1.8px,var(--gold-hi) 2.3px 4px,transparent 4.5px) 100% 100%/16px 16px no-repeat,var(--pcb);padding:16px;border-radius:5px;box-shadow:0 1px 0 var(--rule2),0 26px 50px -30px rgba(23,21,15,.55)}
 .frame img{display:block;width:100%;height:auto;border-radius:2px}
 .fig figcaption{margin-top:12px;font:13px/1.5 var(--mono);color:var(--mute)}
 .fig figcaption b{color:var(--ink);font-weight:600}
@@ -108,7 +117,7 @@ h1 .hl::after{content:"";position:absolute;left:0;right:0;bottom:-.06em;height:3
 .feats{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:0 44px}
 @media (max-width:700px){.feats{grid-template-columns:minmax(0,1fr)}}
 .feats li{position:relative;padding:16px 0 16px 24px;border-bottom:1px solid var(--rule);color:var(--ink2);font-size:15.5px}
-.feats li::before{content:"";position:absolute;left:2px;top:25px;width:8px;height:8px;background:var(--gold-hi);outline:1px solid var(--gold);outline-offset:-1px}
+.feats li::before{content:"";position:absolute;left:1px;top:23px;width:11px;height:11px;border-radius:50%;background:radial-gradient(circle,var(--paper) 0 1.8px,transparent 2.3px),var(--gold-hi);box-shadow:inset 0 0 0 1px #a77f35}
 .feats li b{color:var(--ink);font-weight:600}
 .marks{display:inline-flex;flex-wrap:wrap;gap:4px 12px;font:13px var(--mono);color:var(--mute)}
 .marks b{font-weight:600}
@@ -131,7 +140,7 @@ h1 .hl::after{content:"";position:absolute;left:0;right:0;bottom:-.06em;height:3
 .steps li{counter-increment:s;display:grid;grid-template-columns:42px 1fr;padding:14px 0;border-bottom:1px solid var(--rule)}
 .steps li:first-child{border-top:1px solid var(--rule)}
 .steps li>*{grid-column:2}
-.steps li::before{grid-row:1/span 2;content:counter(s,decimal-leading-zero);font:600 13px/1.9 var(--mono);color:var(--red)}
+.steps li::before{grid-row:1/span 2;content:counter(s);width:26px;height:26px;margin-top:1px;border-radius:50%;display:grid;place-items:center;font:600 12px var(--mono);color:var(--ink);background:var(--gold-hi);box-shadow:inset 0 0 0 1px #a77f35}
 .steps b{display:block;font-weight:600}
 .steps span{color:var(--ink2);font-size:15px}
 .qs .fig{margin:0}
@@ -171,7 +180,7 @@ h1 .hl::after{content:"";position:absolute;left:0;right:0;bottom:-.06em;height:3
 .diagram svg{display:block;width:100%;min-width:640px;height:auto}
 
 /* example session */
-.session{margin-top:44px;background:var(--pcb);color:var(--on-pcb2);border-radius:5px;padding:22px 24px;font-size:15px;max-width:780px}
+.session{margin-top:44px;background:radial-gradient(circle,#11100e 0 1.8px,var(--gold-hi) 2.3px 4px,transparent 4.5px) 0 0/22px 22px no-repeat,radial-gradient(circle,#11100e 0 1.8px,var(--gold-hi) 2.3px 4px,transparent 4.5px) 100% 0/22px 22px no-repeat,radial-gradient(circle,#11100e 0 1.8px,var(--gold-hi) 2.3px 4px,transparent 4.5px) 0 100%/22px 22px no-repeat,radial-gradient(circle,#11100e 0 1.8px,var(--gold-hi) 2.3px 4px,transparent 4.5px) 100% 100%/22px 22px no-repeat,var(--pcb);color:var(--on-pcb2);border-radius:5px;padding:22px 24px;font-size:15px;max-width:780px}
 .session .hd{font:12px var(--mono);color:var(--on-pcb-mute);margin-bottom:16px;letter-spacing:.06em;text-transform:uppercase}
 .msg{display:grid;grid-template-columns:64px 1fr;gap:10px;margin-bottom:14px}
 .msg:last-child{margin-bottom:0}
@@ -228,22 +237,21 @@ footer a:hover{color:var(--gold-hi)}
 <header class="hero" id="top">
   <div class="wrap">
     <div>
-      <div class="docline">Datasheet <span>·</span> <span>VS Code extension</span> <span>·</span> <span>Claude plugin</span> <span>·</span> <span>MCP server</span></div>
-      <h1>Your MicroPython board, as a <span class="hl">local folder</span>.</h1>
-      <p class="lead">Edit in VS Code, press <span class="key">Ctrl+S</span>, and the board already has it, with the running program restarted. Or <b>let Claude write the code, run it on the board and fix it from the traceback.</b></p>
-      <div class="btns">
-        <a class="btn gold" href="vscode:extension/DanielBucam.mpy-workbench">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 2.2 9.2 9.9 4.1 6 2 7v10l2.1 1 5.1-3.9 8.4 7.7L22 20V4l-4.4-1.8zM4 14.5v-5L6.6 12 4 14.5zm13.6 2.3L12.4 12l5.2-4.8v9.6z"/></svg>
-          Install for VS Code
-        </a>
-        <a class="btn ghost" href="#claude">Use it with Claude</a>
-      </div>
-      <p class="meta">Free and open source (MIT) · built on mpremote, MicroPython's official tool</p>
+      <h1>MPY Workbench</h1>
+      <p class="lead">MicroPython in VS Code and in Claude. Your project stays a normal folder on your computer; save a file and it's on the board, with the running program restarted.</p>
+      <dl class="tblock">
+        <div><dt>Works in</dt><dd>VS Code, Claude Code, Claude Desktop, any MCP client</dd></div>
+        <div><dt>Boards</dt><dd>ESP32, Raspberry Pi Pico, any MicroPython board on USB</dd></div>
+        <div><dt>Talks to the board with</dt><dd>mpremote, MicroPython's own tool</dd></div>
+        <div><dt>License</dt><dd>MIT, free</dd></div>
+      </dl>
+      <div class="code cmd"><pre>code --install-extension DanielBucam.mpy-workbench</pre></div>
+      <p class="alt"><a href="vscode:extension/DanielBucam.mpy-workbench">Open in VS Code</a> · <a href="#install">Claude setup</a> · <a href="https://github.com/DanielBustillos/mpy-workbench">Source</a></p>
     </div>
     <figure class="board">
       <svg viewBox="0 0 480 400" role="img" aria-labelledby="board-t"><title id="board-t">A MicroPython board whose pins are labeled with what MPY Workbench does: save, run, stop, REPL, sync, diff, upload and MCP</title><defs><filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs><rect x="40" y="40" width="400" height="330" rx="16" fill="#0a0908" stroke="#3a3326" stroke-width="2"/><rect x="52" y="52" width="376" height="306" rx="10" fill="none" stroke="#221e17"/><circle cx="66" cy="66" r="9" fill="#d4a95a"/><circle cx="66" cy="66" r="4.5" fill="#11100e"/><circle cx="414" cy="66" r="9" fill="#d4a95a"/><circle cx="414" cy="66" r="4.5" fill="#11100e"/><circle cx="66" cy="344" r="9" fill="#d4a95a"/><circle cx="66" cy="344" r="4.5" fill="#11100e"/><circle cx="414" cy="344" r="9" fill="#d4a95a"/><circle cx="414" cy="344" r="4.5" fill="#11100e"/><rect x="205" y="24" width="70" height="32" rx="9" fill="#8f8c85" stroke="#c9c5bb"/><rect x="216" y="35" width="48" height="10" rx="5" fill="#2b2a27"/><path d="M232 142V56M248 142V56" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><rect x="170" y="158" width="10" height="4" fill="#d4a95a"/><rect x="300" y="158" width="10" height="4" fill="#d4a95a"/><rect x="186" y="140" width="4" height="10" fill="#d4a95a"/><rect x="186" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="172" width="10" height="4" fill="#d4a95a"/><rect x="300" y="172" width="10" height="4" fill="#d4a95a"/><rect x="200" y="140" width="4" height="10" fill="#d4a95a"/><rect x="200" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="186" width="10" height="4" fill="#d4a95a"/><rect x="300" y="186" width="10" height="4" fill="#d4a95a"/><rect x="214" y="140" width="4" height="10" fill="#d4a95a"/><rect x="214" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="200" width="10" height="4" fill="#d4a95a"/><rect x="300" y="200" width="10" height="4" fill="#d4a95a"/><rect x="228" y="140" width="4" height="10" fill="#d4a95a"/><rect x="228" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="214" width="10" height="4" fill="#d4a95a"/><rect x="300" y="214" width="10" height="4" fill="#d4a95a"/><rect x="242" y="140" width="4" height="10" fill="#d4a95a"/><rect x="242" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="228" width="10" height="4" fill="#d4a95a"/><rect x="300" y="228" width="10" height="4" fill="#d4a95a"/><rect x="256" y="140" width="4" height="10" fill="#d4a95a"/><rect x="256" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="242" width="10" height="4" fill="#d4a95a"/><rect x="300" y="242" width="10" height="4" fill="#d4a95a"/><rect x="270" y="140" width="4" height="10" fill="#d4a95a"/><rect x="270" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="256" width="10" height="4" fill="#d4a95a"/><rect x="300" y="256" width="10" height="4" fill="#d4a95a"/><rect x="284" y="140" width="4" height="10" fill="#d4a95a"/><rect x="284" y="270" width="4" height="10" fill="#d4a95a"/><rect x="180" y="150" width="120" height="120" rx="6" fill="#1d1b18" stroke="#3a352b"/><circle cx="193" cy="163" r="3" fill="#4a4438"/><text x="240" y="208" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="17" font-weight="600" fill="#e9e2d2">MPY</text><text x="240" y="228" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="10.5" fill="#8d8574">µPython</text><path d="M170 160H156L152 164H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 188H156L150 194H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 216H156L148 224H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 244H156L146 254H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 160H324L380 104H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 188H324L378 134H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 216H324L376 164H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 244H324L344 224H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><circle cx="100" cy="104" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="104" r="3.5" fill="#11100e"/><text x="86" y="108" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">GND</text><circle cx="100" cy="134" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="134" r="3.5" fill="#11100e"/><text x="86" y="138" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">3V3</text><rect x="92" y="156" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="164" r="3.5" fill="#11100e"/><text x="86" y="168" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">SAVE</text><rect x="92" y="186" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="194" r="3.5" fill="#11100e"/><text x="86" y="198" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">RUN</text><rect x="92" y="216" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="224" r="3.5" fill="#11100e"/><text x="86" y="228" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">STOP</text><rect x="92" y="246" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="254" r="3.5" fill="#11100e"/><text x="86" y="258" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">REPL</text><circle cx="100" cy="284" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="284" r="3.5" fill="#11100e"/><text x="86" y="288" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">TX</text><circle cx="100" cy="314" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="314" r="3.5" fill="#11100e"/><text x="86" y="318" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">RX</text><rect x="372" y="96" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="104" r="3.5" fill="#11100e"/><text x="394" y="108" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">SYNC</text><rect x="372" y="126" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="134" r="3.5" fill="#11100e"/><text x="394" y="138" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">DIFF</text><rect x="372" y="156" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="164" r="3.5" fill="#11100e"/><text x="394" y="168" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">UPLD</text><circle cx="380" cy="194" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="194" r="3.5" fill="#11100e"/><text x="394" y="198" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">LS</text><rect x="372" y="216" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="224" r="3.5" fill="#11100e"/><text x="394" y="228" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">MCP</text><circle cx="380" cy="254" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="254" r="3.5" fill="#11100e"/><text x="394" y="258" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">RST</text><circle cx="380" cy="284" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="284" r="3.5" fill="#11100e"/><text x="394" y="288" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">EN</text><circle cx="380" cy="314" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="314" r="3.5" fill="#11100e"/><text x="394" y="318" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">5V</text><g class="led led-a"><rect x="296" y="72" width="12" height="7" rx="1.5" fill="#e0483a" filter="url(#glow)"/><rect x="296" y="72" width="12" height="7" rx="1.5" fill="#ff6a5a"/></g><g class="led led-b"><rect x="318" y="72" width="12" height="7" rx="1.5" fill="#d4a95a" filter="url(#glow)"/><rect x="318" y="72" width="12" height="7" rx="1.5" fill="#f5cf86"/></g><text x="302" y="94" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="#8d8574">TX</text><text x="324" y="94" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="#8d8574">RX</text><text x="240" y="318" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="11.5" letter-spacing="3" fill="#8d8574">MPY WORKBENCH</text><text x="240" y="336" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="9" letter-spacing="2" fill="#5d574b">MIT · OPEN SOURCE</text></svg>
 
-      <figcaption>ESP32 · Raspberry Pi Pico · any MicroPython board on USB</figcaption>
+      <figcaption>Pinout: the gold pins are what it does.</figcaption>
     </figure>
   </div>
   <div class="edge"></div>
@@ -306,6 +314,7 @@ footer a:hover{color:var(--gold-hi)}
   </div>
 </section>
 
+<div class="wrap" aria-hidden="true"><div class="hdr"><span>J1</span></div></div>
 <section class="sec" id="install">
   <div class="wrap cols">
     <div class="rail"><div class="n">02</div><h2>Install</h2></div>
@@ -382,6 +391,7 @@ mpywb sync --dry-run        <span class="c"># what sync would upload</span></pre
   </div>
 </section>
 
+<div class="wrap" aria-hidden="true"><div class="hdr"><span>J2</span></div></div>
 <section class="sec" id="claude">
   <div class="wrap cols">
     <div class="rail"><div class="n">03</div><h2>Claude &amp; MCP</h2></div>
@@ -461,6 +471,7 @@ temp: 41 °C</div></div></div>
   </div>
 </section>
 
+<div class="wrap" aria-hidden="true"><div class="hdr"><span>J3</span></div></div>
 <section class="sec" id="faq">
   <div class="wrap cols">
     <div class="rail"><div class="n">04</div><h2>Application notes</h2></div>
