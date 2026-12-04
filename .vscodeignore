@@ -29,3 +29,6 @@ plugin/**
 
 # MCP bundle for Claude Desktop (its own package)
 mcpb/**
+
+# Website (GitHub Pages)
+site/**

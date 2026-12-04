@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MPY Workbench: MicroPython in VS Code and Claude</title>
+<meta name="description" content="Work on your MicroPython board as if it were a local folder. A VS Code extension, a Claude Code plugin and an MCP server for ESP32, Raspberry Pi Pico and other boards.">
+<meta property="og:title" content="MPY Workbench: MicroPython in VS Code and Claude">
+<meta property="og:description" content="Save in VS Code and the board already has it. Or let Claude write, run and debug the code on your board.">
+<meta property="og:image" content="https://danielbustillos.github.io/mpy-workbench/img/logo.png">
+<link rel="icon" href="img/logo.png">
+<style>
+:root{
+  --bg:#0d0e10; --bg2:#14161a; --card:#181b20; --line:#262a31; --line2:#323843;
+  --text:#e9e7e2; --muted:#9aa0a8; --dim:#6b717a;
+  --gold:#d4a95a; --red:#e0483a; --green:#4fc27a;
+  --mono:ui-monospace,SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font:16px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+code,pre,.mono{font-family:var(--mono)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+
+/* grid backdrop */
+.backdrop{position:absolute;inset:0;height:760px;pointer-events:none;overflow:hidden;z-index:0}
+.backdrop::before{content:"";position:absolute;inset:0;
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:48px 48px;opacity:.35;
+  mask-image:radial-gradient(ellipse 70% 60% at 50% 20%,#000 30%,transparent 75%);
+  -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 20%,#000 30%,transparent 75%)}
+.backdrop::after{content:"";position:absolute;left:50%;top:-220px;width:900px;height:520px;transform:translateX(-50%);
+  background:radial-gradient(closest-side,rgba(212,169,90,.18),transparent)}
+
+/* nav */
+nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  background:rgba(13,14,16,.72);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:28px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.01em}
+.brand img{width:28px;height:28px;border-radius:7px}
+nav .links{display:flex;gap:22px;margin-left:auto;font-size:14px;color:var(--muted)}
+nav .links a:hover{color:var(--text)}
+@media (max-width:720px){nav .links a.hide-sm{display:none}}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 18px;border-radius:10px;font-weight:600;font-size:15px;
+  border:1px solid var(--line2);background:var(--card);transition:.15s}
+.btn:hover{border-color:var(--dim)}
+.btn.primary{background:var(--gold);color:#1a1307;border-color:var(--gold)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn svg{width:18px;height:18px}
+
+/* hero */
+header{position:relative;padding:88px 0 40px;text-align:center}
+header .wrap{position:relative;z-index:1}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid var(--line2);border-radius:99px;
+  font:500 13px var(--mono);color:var(--muted);background:rgba(24,27,32,.7)}
+.pill b{color:var(--green);font-weight:500}
+h1{font-size:clamp(38px,6.4vw,68px);line-height:1.04;letter-spacing:-.035em;font-weight:720;margin:22px auto 18px;max-width:880px}
+h1 em{font-style:normal;background:linear-gradient(90deg,var(--gold),#f0d39a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(17px,2vw,20px);color:var(--muted);max-width:660px;margin:0 auto 32px}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.sub{margin-top:16px;font:13px var(--mono);color:var(--dim)}
+
+/* demo window */
+.demo{margin:56px auto 0;max-width:980px;border:1px solid var(--line2);border-radius:14px;overflow:hidden;background:var(--bg2);
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.02)}
+.demo .bar{display:flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-bottom:1px solid var(--line);font:12px var(--mono);color:var(--dim)}
+.demo .bar i{width:11px;height:11px;border-radius:50%;background:#3a3f48;display:inline-block}
+.demo .bar span{margin-left:10px}
+.demo img{display:block;width:100%;height:auto}
+
+/* sections */
+section{scroll-margin-top:60px;padding:96px 0;border-top:1px solid var(--line)}
+.eyebrow{font:500 13px var(--mono);color:var(--gold);letter-spacing:.04em;text-transform:uppercase}
+h2{font-size:clamp(28px,3.6vw,40px);letter-spacing:-.025em;line-height:1.12;margin:10px 0 14px;font-weight:700}
+.intro{color:var(--muted);max-width:640px;font-size:17px}
+
+/* features */
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:44px}
+@media (max-width:980px){.grid{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:560px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px}
+.card .ic{font:600 15px var(--mono);color:var(--gold);width:36px;height:36px;border-radius:9px;display:grid;place-items:center;
+  background:rgba(212,169,90,.1);border:1px solid rgba(212,169,90,.25);margin-bottom:16px}
+.card h3{font-size:16px;margin-bottom:6px;letter-spacing:-.01em}
+.card p{color:var(--muted);font-size:14.5px}
+.marks{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font:13px var(--mono);color:var(--muted)}
+.marks span b{color:var(--text);font-weight:600}
+
+/* split */
+.split{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center;margin-top:44px}
+@media (max-width:860px){.split{grid-template-columns:1fr}}
+.steps{counter-reset:s;list-style:none}
+.steps li{counter-increment:s;position:relative;padding:0 0 22px 46px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:8px;border:1px solid var(--line2);
+  display:grid;place-items:center;font:600 13px var(--mono);color:var(--gold);background:var(--card)}
+.steps li b{display:block;margin-bottom:2px}
+.steps li span{color:var(--muted);font-size:15px}
+.shot{border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:var(--bg2)}
+.shot img{display:block;width:100%;height:auto}
+
+/* install tabs */
+.tabs{margin-top:40px;border:1px solid var(--line2);border-radius:14px;background:var(--bg2);overflow:hidden}
+.tablist{display:flex;gap:2px;padding:6px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{flex:none;font:500 14px var(--sans);color:var(--muted);background:none;border:0;padding:9px 14px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--text)}
+.tab[aria-selected=true]{background:var(--card);color:var(--text);box-shadow:inset 0 0 0 1px var(--line2)}
+.panel{padding:26px}
+.panel[hidden]{display:none}
+.panel p{color:var(--muted);margin-bottom:14px;max-width:720px}
+.panel p b{color:var(--text)}
+.panel .note{font-size:14px;color:var(--dim);margin-top:14px;margin-bottom:0}
+.code{position:relative;background:#0a0b0d;border:1px solid var(--line);border-radius:10px;margin:10px 0}
+.code pre{padding:16px 56px 16px 18px;overflow-x:auto;font-size:14px;line-height:1.65;color:#d8d5cf}
+.code pre .c{color:var(--dim)}
+.code pre .k{color:var(--gold)}
+.code pre .s{color:#9fd3a8}
+.copy{position:absolute;top:9px;right:9px;font:500 12px var(--mono);color:var(--muted);background:var(--card);border:1px solid var(--line2);
+  border-radius:7px;padding:5px 9px;cursor:pointer}
+.copy:hover{color:var(--text)}
+.copy.ok{color:var(--green);border-color:rgba(79,194,122,.4)}
+
+/* tools */
+.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:40px}
+.tool{display:flex;gap:12px;align-items:baseline;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.tool code{color:var(--gold);font-size:13.5px;flex:none}
+.tool span{color:var(--muted);font-size:14px}
+.chat{margin-top:40px;border:1px solid var(--line2);border-radius:14px;background:var(--bg2);padding:22px;font-size:15px;max-width:760px}
+.msg{display:flex;gap:12px;margin-bottom:14px}
+.msg:last-child{margin-bottom:0}
+.who{flex:none;font:600 12px var(--mono);width:52px;color:var(--dim);padding-top:3px}
+.msg.you .who{color:var(--gold)}
+.msg .t{color:var(--muted)}
+.msg .t code{font-size:13px;color:var(--text);background:#0a0b0d;border:1px solid var(--line);padding:1px 6px;border-radius:5px}
+.out{margin-top:8px;font:13px/1.6 var(--mono);color:#cfcac2;background:#0a0b0d;border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap}
+.out .e{color:var(--red)}
+
+/* faq */
+.faq{margin-top:36px;max-width:820px}
+details{border-bottom:1px solid var(--line);padding:18px 0}
+summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font:400 20px var(--mono);color:var(--dim);line-height:1}
+details[open] summary::after{content:"−"}
+details p{color:var(--muted);margin-top:10px;font-size:15px}
+details code{font-size:13.5px;color:var(--text)}
+
+/* footer */
+.final{text-align:center}
+.final h2{margin-bottom:22px}
+footer{border-top:1px solid var(--line);padding:30px 0;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+footer .wrap div{margin-left:auto;display:flex;gap:18px}
+footer a:hover{color:var(--text)}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="img/logo.png" alt="">MPY Workbench</a>
+    <div class="links">
+      <a href="#features" class="hide-sm">Features</a>
+      <a href="#install">Install</a>
+      <a href="#claude" class="hide-sm">Claude &amp; MCP</a>
+      <a href="https://github.com/DanielBustillos/mpy-workbench">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header>
+  <div class="backdrop"></div>
+  <div class="wrap">
+    <span class="pill"><b>●</b> ESP32 · Raspberry Pi Pico · any MicroPython board</span>
+    <h1>Your MicroPython board,<br>as a <em>local folder</em>.</h1>
+    <p class="lead">Edit in VS Code, press <span class="mono">Ctrl+S</span>, and the board already has it, with the running program restarted. Or let Claude write the code, run it on the board and fix it from the traceback.</p>
+    <div class="cta">
+      <a class="btn primary" href="vscode:extension/DanielBucam.mpy-workbench">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 2.2 9.2 9.9 4.1 6 2 7v10l2.1 1 5.1-3.9 8.4 7.7L22 20V4l-4.4-1.8zM4 14.5v-5L6.6 12 4 14.5zm13.6 2.3L12.4 12l5.2-4.8v9.6z"/></svg>
+        Install for VS Code
+      </a>
+      <a class="btn" href="#claude">Use it with Claude</a>
+      <a class="btn" href="https://github.com/DanielBustillos/mpy-workbench">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.5 18.3 4.8 18.3 4.8c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>
+        GitHub
+      </a>
+    </div>
+    <p class="sub">Free and open source (MIT) · powered by the official mpremote</p>
+
+    <div class="demo">
+      <div class="bar"><i></i><i></i><i></i><span>main.py: Run file runs it on the board</span></div>
+      <img src="img/run-file.gif" alt="Run file runs the current file on the board and shows its output" width="960" height="591">
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <div class="eyebrow">// VS Code extension</div>
+    <h2>The project and the board stay as one folder.</h2>
+    <p class="intro">You work locally, with your editor, your extensions and Git. The board follows.</p>
+    <div class="grid">
+      <div class="card"><div class="ic">⌘S</div><h3>Save is all it takes</h3><p>With auto-sync on, every save puts the file on the board. A running program restarts with the new version in about half a second.</p></div>
+      <div class="card"><div class="ic">✓</div><h3>See what's on the board</h3><p>The Files view marks every file against the board, so you always know what's uploaded.</p>
+        <div class="marks"><span><b>✓</b> same</span><span><b>↑</b> not uploaded</span><span><b>≠</b> different</span><span><b>↓</b> only on board</span></div></div>
+      <div class="card"><div class="ic">⏻</div><h3>Work without the board</h3><p>Unplug it and keep coding. Plug it back in and it catches up. Nothing is overwritten without asking.</p></div>
+      <div class="card"><div class="ic">▶</div><h3>Run file, Stop, REPL</h3><p>One click runs the file on the board as <span class="mono">__main__</span>. Tracebacks link to the line. The REPL keeps your program's variables.</p></div>
+    </div>
+
+    <div class="split">
+      <ol class="steps">
+        <li><b>Install mpremote</b><span>1.26 or newer: <code>pip install -U mpremote</code>. The extension can do it for you.</span></li>
+        <li><b>Pick your board</b><span>Plug it in, click <b style="display:inline">MPY: Select board</b> in the status bar and choose its port.</span></li>
+        <li><b>Open your project</b><span>Any folder with <span class="mono">.py</span> files. Click <b style="display:inline">▶ Run file</b> at the top of the editor.</span></li>
+        <li><b>Turn on auto-sync</b><span>From then on, every save updates the board by itself.</span></li>
+      </ol>
+      <div class="shot"><img src="img/sync.gif" alt="New files are uploaded to the board" width="1000" height="619" loading="lazy"></div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <div class="eyebrow">// Install</div>
+    <h2>Pick where you want it.</h2>
+    <p class="intro">The same board tools, in your editor or in Claude. They can share the board: while VS Code holds the port, Claude goes through it instead of fighting over it.</p>
+
+    <div class="tabs">
+      <div class="tablist" role="tablist">
+        <button class="tab" role="tab" aria-selected="true" aria-controls="p-vscode" id="t-vscode">VS Code</button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="p-code" id="t-code">Claude Code</button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="p-desktop" id="t-desktop">Claude Desktop</button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="p-mcp" id="t-mcp">Cursor, Copilot &amp; other MCP clients</button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="p-cli" id="t-cli">Terminal</button>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-vscode" aria-labelledby="t-vscode">
+        <p>Install <b>MPY Workbench – MicroPython</b> from the Marketplace, or from the command line:</p>
+        <div class="code"><pre>code --install-extension DanielBucam.mpy-workbench</pre></div>
+        <p>Then run <b>MPY Workbench: Get Started</b> from the Command Palette for a guided tour.</p>
+        <p class="note">VS Code 1.84 or newer, and Python with mpremote 1.26+.</p>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-code" aria-labelledby="t-code" hidden>
+        <p><b>Full plugin</b> (board tools, the MicroPython skill for Claude, and auto-upload of every file Claude edits). Inside Claude Code:</p>
+        <div class="code"><pre>/plugin marketplace add DanielBustillos/mpy-workbench
+/plugin install mpy-workbench@mpy-workbench</pre></div>
+        <p><b>Only the board tools</b>, in one line (needs <a href="https://docs.astral.sh/uv/getting-started/installation/" style="text-decoration:underline">uv</a>):</p>
+        <div class="code"><pre>claude mcp add mpy-workbench -- uvx mpy-workbench mcp</pre></div>
+        <p class="note">Only Python is needed. mpremote is installed on first use.</p>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-desktop" aria-labelledby="t-desktop" hidden>
+        <p>One-click install: download <span class="mono">mpy-workbench-&lt;version&gt;.mcpb</span> from the newest <span class="mono">plugin-v…</span> release, open it, pick your project folder and click <b>Install</b>. Claude Desktop sets up Python and mpremote itself.</p>
+        <p><a class="btn" href="https://github.com/DanielBustillos/mpy-workbench/releases">Releases →</a></p>
+        <p>Or add it by hand to <span class="mono">claude_desktop_config.json</span>:</p>
+        <div class="code"><pre>{
+  <span class="k">"mcpServers"</span>: {
+    <span class="k">"mpy-workbench"</span>: {
+      <span class="k">"command"</span>: <span class="s">"uvx"</span>,
+      <span class="k">"args"</span>: [<span class="s">"mpy-workbench"</span>, <span class="s">"mcp"</span>],
+      <span class="k">"env"</span>: { <span class="k">"CLAUDE_PROJECT_DIR"</span>: <span class="s">"/path/to/your/project"</span> }
+    }
+  }
+}</pre></div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-mcp" aria-labelledby="t-mcp" hidden>
+        <p>It's a standard MCP server on stdio, published on <a href="https://pypi.org/project/mpy-workbench/" style="text-decoration:underline">PyPI</a> and in the official MCP registry as <span class="mono">io.github.DanielBustillos/mpy-workbench</span>. Add it to your client's MCP config:</p>
+        <div class="code"><pre>{
+  <span class="k">"mcpServers"</span>: {
+    <span class="k">"mpy-workbench"</span>: { <span class="k">"command"</span>: <span class="s">"uvx"</span>, <span class="k">"args"</span>: [<span class="s">"mpy-workbench"</span>, <span class="s">"mcp"</span>] }
+  }
+}</pre></div>
+        <p class="note">No uv? <code>pip install mpy-workbench</code> and use <code>"command": "mpywb", "args": ["mcp"]</code>. VS Code Copilot uses a <span class="mono">servers</span> key in <span class="mono">.vscode/mcp.json</span> instead of <span class="mono">mcpServers</span>.</p>
+      </div>
+
+      <div class="panel" role="tabpanel" id="p-cli" aria-labelledby="t-cli" hidden>
+        <p>The same tools work from any terminal, no AI needed:</p>
+        <div class="code"><pre><span class="c"># install once</span>
+pip install mpy-workbench
+
+mpywb ports                 <span class="c"># which ports look like boards</span>
+mpywb run main.py           <span class="c"># upload if changed, run, print output</span>
+mpywb diff                  <span class="c"># project vs board</span>
+mpywb sync --dry-run        <span class="c"># what sync would upload</span></pre></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="claude">
+  <div class="wrap">
+    <div class="eyebrow">// Claude &amp; MCP</div>
+    <h2>Claude runs your code on the real board.</h2>
+    <p class="intro">Claude edits the project, uploads only what changed, runs it, reads the output and the traceback, and fixes it. You describe what the board should do.</p>
+
+    <div class="chat" aria-label="Example session">
+      <div class="mono" style="font-size:12px;color:var(--dim);margin-bottom:14px">example session</div>
+      <div class="msg you"><div class="who">you</div><div class="t">Blink the LED on pin 2 every half second, and print the board's temperature.</div></div>
+      <div class="msg"><div class="who">claude</div><div class="t">Writing <code>main.py</code> and running it with <code>run_file</code>…
+        <div class="out"><span class="e">Traceback (most recent call last):
+  File "main.py", line 7, in &lt;module&gt;
+AttributeError: 'module' object has no attribute 'temperature'</span></div>
+        On this ESP32-S3 the sensor is <code>esp32.mcu_temperature()</code>. Fixed and ran it again:
+        <div class="out">temp: 41 °C
+temp: 41 °C</div></div></div>
+    </div>
+
+    <div class="tools">
+      <div class="tool"><code>run_file</code><span>Upload if changed and run as __main__</span></div>
+      <div class="tool"><code>run_code</code><span>Run a few lines, like the REPL</span></div>
+      <div class="tool"><code>read_output</code><span>Read what a running program prints</span></div>
+      <div class="tool"><code>stop</code><span>Ctrl-C the running program</span></div>
+      <div class="tool"><code>soft_reset</code><span>Clear memory and modules</span></div>
+      <div class="tool"><code>upload</code><span>Files or folders, checked by SHA-256</span></div>
+      <div class="tool"><code>diff</code><span>Project vs board, or a line diff</span></div>
+      <div class="tool"><code>sync</code><span>Make the board match the project</span></div>
+      <div class="tool"><code>list_files</code><span>Browse the board's filesystem</span></div>
+      <div class="tool"><code>read_file</code><span>Read a file from the board</span></div>
+      <div class="tool"><code>board_info</code><span>Version, chip, free RAM and flash</span></div>
+      <div class="tool"><code>list_ports</code><span>Find the board on USB</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="eyebrow">// FAQ</div>
+    <h2>Good to know.</h2>
+    <div class="faq">
+      <details><summary>Which boards work?</summary><p>Any board running MicroPython over USB serial: ESP32 (S2, S3, C3…), Raspberry Pi Pico and Pico W, and others. It's tested most on an ESP32-S3. Boards with a CP210x, CH340 or FTDI USB chip are opened without resetting them.</p></details>
+      <details><summary>Can VS Code and Claude use the board at the same time?</summary><p>Yes, from extension 0.4.5. While the extension holds the port, it shares its connection with the Claude plugin over <code>127.0.0.1</code> with a random token, so neither has to release the board.</p></details>
+      <details><summary>What does it send over the internet?</summary><p>Nothing about you or your code. The only network use is installing mpremote from PyPI if it's missing. Everything else stays between your computer and the board. See the <a href="https://github.com/DanielBustillos/mpy-workbench/blob/main/plugin/PRIVACY.md" style="text-decoration:underline">privacy policy</a>.</p></details>
+      <details><summary>Can it delete files on my board?</summary><p>Only when you ask. <code>sync</code> uploads files that differ or are missing and keeps everything else. <code>sync --delete</code> also removes board files that aren't in the project; try <code>--dry-run</code> first.</p></details>
+      <details><summary>Windows?</summary><p>Yes. If <code>python3</code> doesn't exist there, set <code>MPYWB_PYTHON=python</code> for the Claude plugin. The extension finds Python by itself.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="final">
+  <div class="wrap">
+    <h2>Plug in a board and press save.</h2>
+    <div class="cta">
+      <a class="btn primary" href="vscode:extension/DanielBucam.mpy-workbench">Install for VS Code</a>
+      <a class="btn" href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench">Marketplace page</a>
+      <a class="btn" href="https://github.com/DanielBustillos/mpy-workbench">★ Star on GitHub</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>MPY Workbench · MIT · by <a href="https://github.com/DanielBustillos">Daniel Bustillos</a></span>
+    <div>
+      <a href="https://github.com/DanielBustillos/mpy-workbench/blob/main/docs/GUIDE.md">Guide</a>
+      <a href="https://github.com/DanielBustillos/mpy-workbench/issues">Issues</a>
+      <a href="https://pypi.org/project/mpy-workbench/">PyPI</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+// tabs
+const tabs=[...document.querySelectorAll('.tab')];
+tabs.forEach(t=>t.addEventListener('click',()=>{
+  tabs.forEach(x=>{x.setAttribute('aria-selected',x===t);document.getElementById(x.getAttribute('aria-controls')).hidden=x!==t;});
+}));
+// copy buttons
+document.querySelectorAll('.code').forEach(box=>{
+  const b=document.createElement('button');b.className='copy';b.textContent='copy';
+  b.onclick=async()=>{
+    const text=box.querySelector('pre').innerText.split('\n').filter(l=>!/^\s*#/.test(l)).map(l=>l.replace(/\s+#.*$/,'')).join('\n').trim();
+    try{await navigator.clipboard.writeText(text);b.textContent='copied';b.classList.add('ok');setTimeout(()=>{b.textContent='copy';b.classList.remove('ok')},1500)}catch(e){}
+  };
+  box.appendChild(b);
+});
+</script>
+</body>
+</html>
