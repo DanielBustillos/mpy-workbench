@@ -95,7 +95,7 @@ h1,h2,h3{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-heig
 /* ---------- hero stage + app mockup ---------- */
 .stage{margin-top:clamp(24px,4vw,40px);background:var(--band);color:var(--band-ink);padding:clamp(20px,3vw,32px) 0 clamp(20px,3vw,28px);position:relative}
 .stage::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:repeating-linear-gradient(90deg,var(--gold-line) 0 28px,transparent 28px 40px);opacity:.55}
-.stage-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px 20px;margin-bottom:16px;font:500 13px/1.4 var(--mono);color:var(--band-ink-2)}
+.stage-head{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:8px 20px;margin-bottom:16px;font:500 13px/1.4 var(--mono);color:var(--band-ink-2)}
 .stage-head strong{color:var(--band-ink);font-weight:600}
 .replay{font:500 13px/1 var(--mono);color:var(--band-ink);background:transparent;border:1px solid #4f575c;border-radius:4px;padding:8px 12px;cursor:pointer;display:none}
 .js .replay{display:inline-flex;gap:6px;align-items:center}
@@ -128,7 +128,8 @@ h1,h2,h3{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-heig
 .cl code{background:var(--a-chip);font-size:.86em;padding:.08em .32em;border-radius:4px}
 .cl b{font-weight:600}
 .cl.tools{list-style:none;padding:0;gap:5px}
-.cl.tools li{display:grid;grid-template-columns:10.5em minmax(0,1fr);gap:10px}
+.cl.tools li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px}
+.cl.tools span code{margin-right:4px;font-size:.8em}
 .cl.tools code{justify-self:start}
 @media (max-width:520px){.cl.tools li{grid-template-columns:minmax(0,1fr);gap:0}}
 .transcript[hidden]{display:none}
@@ -205,40 +206,6 @@ h1,h2,h3{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-heig
 .sub{font-size:clamp(22px,2.6vw,28px);margin:40px 0 0}
 .sub + p{color:var(--ink-2);margin:10px 0 0;max-width:44em}
 
-/* ---------- loop diagram ---------- */
-.loop{--gap:clamp(12px,2.4vw,28px);margin:36px 0 0}
-.flow{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:34px}
-.node{position:relative;background:var(--card);border:1.5px solid var(--ink);border-radius:6px;padding:14px 16px 16px;min-width:0}
-.node .who{font:600 12px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);display:flex;justify-content:space-between;gap:8px}
-.node h3{font-size:24px;margin:8px 0 8px}
-.node p{margin:0;font-size:15px;color:var(--ink-2)}
-.node.dark{background:var(--ink);color:var(--paper)}
-.node.dark p,.node.dark .who{color:#c3cacf}
-.node.dark code{background:#2d3236;color:var(--paper)}
-.node .wire{position:absolute;left:50%;top:100%;height:34px;width:0;border-left:2px solid var(--ink);transform:translateX(-1px)}
-.node .wire::after{content:"";position:absolute;bottom:0;left:-6px;border:5px solid transparent;border-top:7px solid var(--ink);border-bottom:0}
-.node .wire span{position:absolute;left:12px;top:50%;transform:translateY(-50%);font:600 11.5px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;background:var(--paper);padding:3px 5px;white-space:nowrap;color:var(--ink)}
-.node:last-child .wire{display:none}
-.ret{margin-top:22px;border:2px solid var(--red);border-radius:6px;padding:14px 16px;background:var(--red-soft);color:#5d140f;font-size:15px;position:relative}
-.ret strong{font-family:var(--mono);font-size:12.5px;letter-spacing:.05em;text-transform:uppercase;display:block;margin-bottom:4px;color:var(--red)}
-@media (min-width:880px){
-  .flow{grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
-  .node .wire{left:100%;top:46px;height:0;width:var(--gap);border-left:0;border-top:2px solid var(--ink);transform:translateY(-1px)}
-  .node .wire::after{bottom:auto;left:auto;right:-1px;top:-6px;border:5px solid transparent;border-left:7px solid var(--ink);border-right:0}
-  .node .wire span{display:none}
-  .ret{grid-column:2/5;margin-top:0;margin-left:calc((100% - 2 * var(--gap)) / 6);margin-right:calc((100% - 2 * var(--gap)) / 6);background:transparent;border-top:0;border-radius:0 0 8px 8px;padding:30px 20px 14px;color:var(--ink-2);text-align:center}
-  .ret::before{content:"";position:absolute;left:-8px;top:-2px;border:7px solid transparent;border-bottom:10px solid var(--red);border-top:0}
-  .loopgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:var(--gap)}
-  .loopgrid .flow{grid-column:1/5}
-}
-.wires-label{display:none}
-@media (min-width:880px){
-  .wires-label{overflow:hidden;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap);margin-bottom:8px;font:600 11.5px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3)}
-  .wires-label span{text-align:center;transform:translateX(calc(var(--gap) / 2 + 50%));white-space:nowrap}
-  .wires-label span:empty{visibility:hidden}
-}
-.foot{font-size:14px;color:var(--ink-2);margin:18px 0 0;padding-left:14px;border-left:2px solid var(--gold-line);max-width:52em}
-
 /* ---------- characteristics table ---------- */
 .chars{margin:28px 0 0;border-top:2px solid var(--ink)}
 .chars div{display:grid;grid-template-columns:minmax(0,1fr);gap:4px 32px;padding:16px 0;border-bottom:1px solid var(--rule)}
@@ -294,14 +261,6 @@ table.vs{width:100%;border-collapse:collapse;min-width:0;font-size:15.5px}
   .vs td:last-child::before{color:var(--red)}
 }
 
-/* ---------- prompts ---------- */
-.prompts{list-style:none;margin:30px 0 0;padding:0;display:grid;gap:12px}
-.prompts li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;background:var(--card);border:1px solid var(--rule);border-left:4px solid var(--red);border-radius:4px;padding:14px 14px 14px 18px}
-.prompts q{quotes:none;font-size:16.5px}
-.prompts q code{font-size:.85em}
-.switch{margin:40px 0 0;padding:20px 22px;background:var(--paper-2);border-radius:4px}
-.switch h3{margin:0 0 8px}
-.switch p{margin:0;color:var(--ink-2)}
 .panel .btns{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
 
 /* ---------- VS Code ---------- */
@@ -391,8 +350,7 @@ footer :focus-visible{outline-color:#f0d897}
     <a class="brand" href="#top"><img src="img/logo-128.png" alt="" width="34" height="34">MPY Workbench</a>
     <nav aria-label="Main">
       <ul>
-        <li class="hide-sm"><a href="#ask">Examples</a></li>
-        <li class="hide-sm"><a href="#loop">How it works</a></li>
+        <li class="hide-sm"><a href="#thonny">From Thonny</a></li>
         <li class="hide-sm"><a href="#vscode">VS Code</a></li>
         <li class="hide-sm"><a href="#faq">FAQ</a></li>
         <li><a href="#install">Install</a></li>
@@ -426,7 +384,6 @@ footer :focus-visible{outline-color:#f0d897}
   <div class="stage">
     <div class="wrap">
       <div class="stage-head">
-        <span><strong>Fig. 1</strong> &nbsp;Mockup of a Claude Code session with an ESP32-S3 on USB, built from the tools' real output</span>
         <button class="replay" type="button" id="replay" aria-controls="session">
           <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.7-4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M1.5 1.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
           Replay session
@@ -441,18 +398,11 @@ footer :focus-visible{outline-color:#f0d897}
           </div>
           <div class="app-body">
             <nav class="side" aria-label="Sessions">
-              <h3>Today</h3>
               <ul>
-                <li><a href="#top" data-s="mqtt" aria-current="true">ESP32 temperature over MQTT<small>esp32-sensor</small></a></li>
-                <li><a href="#top" data-s="errno">Fix OSError 19 on the sensor<small>esp32-sensor</small></a></li>
-                <li><a href="#top" data-s="pot">Potentiometer dims the LED<small>esp32-sensor</small></a></li>
-                <li><a href="#top" data-s="info">What's on this board?<small>esp32-sensor</small></a></li>
-              </ul>
-              <h3>About MPY Workbench</h3>
-              <ul>
-                <li><a href="#top" data-s="why">Why let Claude use the board?<small>esp32-sensor</small></a></li>
-                <li><a href="#top" data-s="fast">What if I do it without this?<small>esp32-sensor</small></a></li>
-                <li><a href="#top" data-s="tools">Which tools does Claude get?<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="mqtt" aria-current="true">Install MicroPython, publish the temperature</a></li>
+                <li><a href="#top" data-s="why">Why let Claude use my board?</a></li>
+                <li><a href="#top" data-s="tools">What can Claude do on the board?</a></li>
+                <li><a href="#top" data-s="vsc">Can I keep using VS Code?</a></li>
               </ul>
             </nav>
             <div class="main">
@@ -563,145 +513,38 @@ published 32 C -&gt; esp32/temp</pre></div>
 
                 <div class="status" id="status" aria-hidden="true"><span class="spin"></span><span>Working…</span></div>
               </div>
-              <div class="transcript" data-s="errno" hidden>
-                <p class="u step">main.py fails with <code>OSError: [Errno 19]</code> when it reads the sensor. Find out why and fix it.</p>
-                <details class="tool step err" open>
-                  <summary><span class="tname">run_file</span><span class="targ">main.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span><span class="vh">(error)</span></summary>
-                  <div class="io"><div><b>Out</b><pre class="out">Ran /main.py on the board (/dev/cu.usbmodem101, board copy was already up to date).
---- output ---
-Traceback (most recent call last):
-  File "main.py", line 6, in &lt;module&gt;
-OSError: [Errno 19] ENODEV
-Finished with an error.</pre></div></div>
-                </details>
-                <p class="c step">Errno 19 on line 6 means nothing answered at the address <code>main.py</code> uses for the sensor. Checking what is on the I2C bus:</p>
-                <details class="tool step" open>
-                  <summary><span class="tname">run_code</span><span class="targ">I2C(0).scan()</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
-                  <div class="io"><div><b>In</b><pre>from machine import I2C, Pin
-print(I2C(0, scl=Pin(9), sda=Pin(8)).scan())</pre></div><div><b>Out</b><pre class="out">[118]</pre></div></div>
-                </details>
-                <p class="c step">The sensor answers at 118 (<code>0x76</code>), but <code>main.py</code> asks for <code>0x77</code>. Fixing the address.</p>
-                <details class="tool step" open>
-                  <summary><span class="tname">Edit</span><span class="targ">main.py &nbsp;1 line</span><span class="dot" aria-hidden="true"></span></summary>
-                  <div class="io"><div><b>Diff</b><pre class="code">- sensor = BME280(i2c, addr=0x77)
-+ sensor = BME280(i2c, addr=0x76)</pre></div></div>
-                </details>
-                <details class="tool step" open>
-                  <summary><span class="tname">run_file</span><span class="targ">main.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
-                  <div class="io"><div><b>Out</b><pre class="out">Ran /main.py on the board (/dev/cu.usbmodem101, uploaded first).
---- output ---
-23.4 C  1012 hPa
-Finished.</pre></div></div>
-                </details>
-                <p class="c step">Fixed. The sensor was at <code>0x76</code>, not <code>0x77</code>; it now reads 23.4&nbsp;°C.</p>
-              </div>
-              <div class="transcript" data-s="pot" hidden>
-                <p class="u step">Read the potentiometer on pin 4 and set the LED brightness with PWM. Leave it running and show me what it prints.</p>
-                <details class="tool step" open>
-                  <summary><span class="tname">Write</span><span class="targ">main.py &nbsp;+11 lines</span><span class="dot" aria-hidden="true"></span></summary>
-                  <div class="io"><div><b>File</b><pre class="code"><span class="kw">from</span> machine <span class="kw">import</span> ADC, PWM, Pin
-<span class="kw">import</span> time
-
-pot = <span class="fn">ADC</span>(<span class="fn">Pin</span>(<span class="nu">4</span>))
-pot.<span class="fn">atten</span>(ADC.ATTN_11DB)
-led = <span class="fn">PWM</span>(<span class="fn">Pin</span>(<span class="nu">2</span>), freq=<span class="nu">1000</span>)
-
-<span class="kw">while</span> <span class="kw">True</span>:
-    v = pot.<span class="fn">read_u16</span>()
-    led.<span class="fn">duty_u16</span>(v)
-    <span class="fn">print</span>(<span class="st">"pot"</span>, v)
-    time.<span class="fn">sleep</span>(<span class="nu">0.5</span>)</pre></div></div>
-                </details>
-                <details class="tool step live" open>
-                  <summary><span class="tname">run_file</span><span class="targ">main.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
-                  <div class="io"><div><b>Out</b><pre class="out">Ran /main.py on the board (/dev/cu.usbmodem101, uploaded first).
---- output during 10 s ---
-pot 1184
-pot 1184
-pot 20736
-pot 48960
-Still running after 10 s (left running; use stop to end it, read_output to see more).</pre></div></div>
-                </details>
-                <p class="c step">It's running. The value goes from about 1,000 to 49,000 as you turn the knob, and the LED follows it. I left it on; say "stop" when you're done.</p>
-              </div>
-              <div class="transcript" data-s="info" hidden>
-                <p class="u step">What's on this board? List the files, show me boot.py and tell me how much flash is free.</p>
-                <details class="tool step" open>
-                  <summary><span class="tname">list_files</span><span class="targ">/</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
-                  <div class="io"><div><b>Out</b><pre class="out">boot.py
-main.py
-lib/</pre></div></div>
-                </details>
-                <details class="tool step" open>
-                  <summary><span class="tname">read_file</span><span class="targ">boot.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
-                  <div class="io"><div><b>Out</b><pre class="out"># This file is executed on every boot (including wake-boot from deepsleep)
-#import esp
-#esp.osdebug(None)
-#import webrepl
-#webrepl.start()</pre></div></div>
-                </details>
-                <details class="tool step" open>
-                  <summary><span class="tname">run_code</span><span class="targ">os.statvfs('/')</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
-                  <div class="io"><div><b>In</b><pre>import os
-s = os.statvfs('/')
-print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out">1984 KB free</pre></div></div>
-                </details>
-                <p class="c step">Three things on the board: <code>boot.py</code>, <code>main.py</code> and a <code>lib/</code> folder. <code>boot.py</code> is the stock one; every line is commented out, so it does nothing. There's about 2&nbsp;MB of flash free for your files.</p>
-              </div>
-              <div class="transcript" data-s="fast" hidden>
-                <p class="u step">How is this different from doing it without the board tools?</p>
-                <p class="c step">Without them I can only write the code. You'd do everything else:</p>
-                <ul class="cl step">
-                  <li>Copy my code into a file and send it to the board with a tool like Thonny or mpremote, MicroPython's command-line tool.</li>
-                  <li>Run it, then copy the output or the error back into the chat so I can see it.</li>
-                  <li>Keep track of which files you changed. If you forget one, the board quietly runs the old version.</li>
-                  <li>After renaming or moving a file, delete the old copy from the board by hand. If you don't, it can hide a broken import.</li>
-                </ul>
-                <p class="c step">With the board tools I do those steps myself: I upload what changed, run it, read the error and fix it. I can also compare the whole project with the board in one step and remove leftover files if you ask.</p>
-                <p class="c step">It isn't faster per step. Uploading and running take about the same time either way; in a test, a 7-file project took about 4&nbsp;s to upload. What you save is the back-and-forth, and tokens: each tool answers with only what the board said, so I don't read long command output, retry shell commands or get pasted logs.</p>
-                <p class="c step">If you already use mpremote in a terminal, it's still the better fit for one thing: running code from your computer without copying it to the board (<code>mount</code>).</p>
-              </div>
               <div class="transcript" data-s="why" hidden>
-                <p class="u step">Why would I let you use my board?</p>
-                <p class="c step">So I can try things instead of guessing.</p>
+                <p class="u step">Why let you use my board instead of doing it myself?</p>
+                <p class="c step">So I can try things instead of guessing, and you skip the copy and paste.</p>
                 <ul class="cl step">
-                  <li>I see the errors myself. You don't copy and paste tracebacks.</li>
-                  <li>I check your board before writing code: which chip, which version, what's wired.</li>
-                  <li>I upload and run the code. You just say what you want.</li>
-                  <li>Files on your board stay unless you ask me to delete them. Installing MicroPython erases the board, so I ask first and put your files back afterwards.</li>
+                  <li><b>No back-and-forth.</b> Without the tools you copy my code to the board, run it and paste the output or the traceback back here. With them I upload what changed, run it, read the error and fix it.</li>
+                  <li><b>I look before I write.</b> I check the chip, the MicroPython version, the free memory and what's already on the board.</li>
+                  <li><b>Fewer tokens.</b> Each tool answers with only what the board printed, so I don't read long terminal output or retry commands.</li>
+                  <li><b>Nothing lost by surprise.</b> Files on the board stay unless you ask me to delete them. Installing MicroPython erases the board, so I ask first and put your files back afterwards.</li>
                 </ul>
+                <p class="c step">It isn't faster per step: uploading and running take about the same time either way. What you save is your attention.</p>
               </div>
               <div class="transcript" data-s="tools" hidden>
-                <p class="u step">Which tools do you have for the board?</p>
-                <p class="c step">Nineteen, from the mpy-workbench server. I pick them myself; you just describe the job.</p>
-                <ul class="cl tools step" aria-label="Running code">
-                  <li><code>run_file</code><span>Upload if changed, run as <code>__main__</code>. A timeout can leave it running.</span></li>
-                  <li><code>run_code</code><span>Run a few lines, like the REPL.</span></li>
-                  <li><code>read_output</code><span>Read what a running program prints.</span></li>
-                  <li><code>stop</code><span>Ctrl-C the running program.</span></li>
-                  <li><code>soft_reset</code><span>Clear memory and modules.</span></li>
-                  <li><code>board_info</code><span>Version, chip, free RAM and flash.</span></li>
+                <p class="u step">What can you do on the board?</p>
+                <p class="c step">I have 19 tools from MPY Workbench and pick them myself; you just describe the job.</p>
+                <ul class="cl tools step" aria-label="Tools by job">
+                  <li><b>Run code</b><span>Upload what changed and run a file, run a few lines like the REPL, read a program that keeps running, stop it. <code>run_file</code> <code>run_code</code> <code>read_output</code> <code>stop</code></span></li>
+                  <li><b>Files</b><span>Upload, compare the project with the board, make them match, list, read, download and delete files. <code>upload</code> <code>diff</code> <code>sync</code> <code>list_files</code> <code>read_file</code> <code>download_file</code> <code>delete_file</code></span></li>
+                  <li><b>Board</b><span>Find it on USB, see chip and memory, reset it, install libraries with mip, get back a board a program took over. <code>list_ports</code> <code>board_info</code> <code>soft_reset</code> <code>hard_reset</code> <code>install_package</code> <code>rescue_board</code></span></li>
+                  <li><b>MicroPython</b><span>On an ESP32: find the build that fits the chip and install it, keeping your files. On a Pico I give you the BOOTSEL steps. <code>firmware_info</code> <code>install_firmware</code></span></li>
                 </ul>
-                <ul class="cl tools step" aria-label="Files and ports">
-                  <li><code>upload</code><span>Files or folders, checked by SHA-256.</span></li>
-                  <li><code>diff</code><span>Project vs board, or a line diff of one file.</span></li>
-                  <li><code>sync</code><span>Make the board match the project; <code>dry_run</code> shows the plan first.</span></li>
-                  <li><code>list_files</code><span>Browse the board's filesystem.</span></li>
-                  <li><code>read_file</code><span>Read a file from the board.</span></li>
-                  <li><code>list_ports</code><span>Find the board on USB.</span></li>
+                <p class="c step">Want me to start by checking what's plugged in?</p>
+              </div>
+              <div class="transcript" data-s="vsc" hidden>
+                <p class="u step">Can I keep writing code in VS Code?</p>
+                <p class="c step">Yes. The MPY Workbench extension is for the code you write yourself, like Thonny inside VS Code:</p>
+                <ul class="cl step">
+                  <li>Save a file and it's on the board, with the running program restarted.</li>
+                  <li><b>Run file</b> (F5), <b>Stop</b> and a REPL that keeps your program's variables.</li>
+                  <li>The Files view marks each file: ✓ same, ↑ not uploaded, ≠ different, ↓ only on the board.</li>
+                  <li><b>Install MicroPython…</b> does the same firmware install I do.</li>
                 </ul>
-                <ul class="cl tools step" aria-label="Libraries, files and recovery">
-                  <li><code>install_package</code><span>Install libraries with mip, downloaded on this computer.</span></li>
-                  <li><code>download_file</code><span>Copy a board file (a log, a CSV) into the project.</span></li>
-                  <li><code>delete_file</code><span>Delete a file or folder on the board.</span></li>
-                  <li><code>hard_reset</code><span>Restart the board and show its boot output.</span></li>
-                  <li><code>rescue_board</code><span>Get back a board a program took over.</span></li>
-                </ul>
-                <ul class="cl tools step" aria-label="Firmware">
-                  <li><code>firmware_info</code><span>ESP32: read the chip and find the MicroPython build that fits.</span></li>
-                  <li><code>install_firmware</code><span>ESP32: install or update MicroPython; asks first and keeps your files. On a Pico it gives the BOOTSEL steps.</span></li>
-                </ul>
-                <p class="c step">Want me to start with <code>board_info</code> to see what's plugged in?</p>
+                <p class="c step">We can both work at once: while VS Code has the port, my tools go through it, so neither of us has to let go.</p>
               </div>
               </div>
               <div class="composer" aria-hidden="true">
@@ -716,83 +559,25 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
   </div>
 </section>
 
-<!-- 01 TRY ASKING -->
-<section class="sec" id="ask" aria-labelledby="ask-h">
+<!-- 01 COMING FROM THONNY -->
+<section class="sec" id="thonny" aria-labelledby="thonny-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>01</b>Try asking</div>
+    <div class="label" aria-hidden="true"><b>01</b>From Thonny</div>
     <div>
-      <h2 id="ask-h">What you can ask</h2>
-      <p class="intro">Plug in the board, open your project folder and describe the job. Claude picks the tools, and you see each call and what the board answered.</p>
-      <ul class="prompts">
-        <li><q>Install MicroPython on this ESP32.</q><button class="copy" type="button" data-copy-text="Install MicroPython on this ESP32.">Copy</button></li>
-        <li><q>Scan the I2C bus and tell me what&#39;s connected.</q><button class="copy" type="button" data-copy-text="Scan the I2C bus and tell me what&#39;s connected.">Copy</button></li>
-        <li><q>Read the DHT22 on GPIO 4 every 2 seconds and log it to a CSV on the board.</q><button class="copy" type="button" data-copy-text="Read the DHT22 on GPIO 4 every 2 seconds and log it to a CSV on the board.">Copy</button></li>
-        <li><q>Connect to my Wi-Fi and publish the temperature to MQTT every minute.</q><button class="copy" type="button" data-copy-text="Connect to my Wi-Fi and publish the temperature to MQTT every minute.">Copy</button></li>
-        <li><q>main.py crashes after a few minutes. Find out why and fix it.</q><button class="copy" type="button" data-copy-text="main.py crashes after a few minutes. Find out why and fix it.">Copy</button></li>
-        <li><q>My board is stuck in a boot loop. Get it back.</q><button class="copy" type="button" data-copy-text="My board is stuck in a boot loop. Get it back.">Copy</button></li>
-      </ul>
-      <div class="switch">
-        <h3>Coming from Thonny or the Arduino IDE?</h3>
-        <p>You no longer copy code to the board or paste tracebacks into a chat: Claude uploads what changed, runs it, reads the error and fixes it. It also uses fewer tokens: each tool answers with only what the board printed. When you'd rather write the code yourself, the VS Code extension gives you Thonny's Run (F5), Stop, REPL and file view. No account, no sign-in, no monthly limit: the tools are free and run on your computer. You only need Claude (or another app that supports MCP).</p>
-      </div>
+      <h2 id="thonny-h">Coming from Thonny or the Arduino IDE?</h2>
+      <p class="intro">You no longer copy code to the board or paste tracebacks into a chat: Claude uploads what changed, runs it, reads the error and fixes it. When you'd rather write the code yourself, the VS Code extension gives you Thonny's Run (F5), Stop, REPL and file view. No account, no sign-in, no monthly limit: the tools are free and run on your computer. You only need Claude (or another app that supports MCP).</p>
     </div>
   </div>
 </section>
 
-<!-- 02 HOW IT WORKS -->
-<section class="sec" id="loop" aria-labelledby="loop-h">
-  <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>02</b>The loop</div>
-    <div>
-      <h2 id="loop-h">How MPY Workbench reaches the board</h2>
-      <p class="intro">Claude doesn't talk to the board directly. It calls a tool over MCP, the standard way Claude, Cursor and Codex plug into outside tools. mpywb, the plugin's server, does the serial work and hands back what the board said.</p>
-
-      <div class="loop" role="group" aria-label="Diagram: request, MCP, USB and back">
-        <div class="wires-label" aria-hidden="true"><span>request</span><span>MCP</span><span>USB</span></div>
-        <div class="loopgrid">
-          <ol class="flow">
-            <li class="node">
-              <div class="who"><span>A</span><span>You</span></div>
-              <h3>A request</h3>
-              <p>You type what you want in plain words: “read the temperature and publish it every minute.”</p>
-              <span class="wire" aria-hidden="true"><span>request</span></span>
-            </li>
-            <li class="node">
-              <div class="who"><span>B</span><span>Claude</span></div>
-              <h3>Writes <code>main.py</code></h3>
-              <p>Claude writes the file in your project and calls a board tool, such as <code>run_file</code>, over MCP.</p>
-              <span class="wire" aria-hidden="true"><span>MCP</span></span>
-            </li>
-            <li class="node">
-              <div class="who"><span>C</span><span>mpywb</span></div>
-              <h3>Uploads if changed</h3>
-              <p>It compares SHA-256 hashes and uploads the file only if the board's copy differs, then runs it as <code>__main__</code>.</p>
-              <span class="wire" aria-hidden="true"><span>USB</span></span>
-            </li>
-            <li class="node dark">
-              <div class="who"><span>D</span><span>Board</span></div>
-              <h3>Runs it</h3>
-              <p>The ESP32 or Pico runs the code and prints its output, or raises a traceback.</p>
-            </li>
-          </ol>
-          <div class="ret">
-            <strong>Back to Claude</strong>
-            The output and the traceback, with file and line, return to Claude. It fixes the code and runs it again.
-          </div>
-        </div>
-      </div>
-      <p class="foot">If VS Code has the serial port open, mpywb doesn't fight it for the port: it goes through the extension on 127.0.0.1 instead. See <a href="#faq">the FAQ</a>.</p>
-    </div>
-  </div>
-</section>
-
-<!-- 03 VS CODE -->
+<!-- 02 VS CODE -->
 <section class="sec" id="vscode" aria-labelledby="vsc-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>03</b>VS Code</div>
+    <div class="label" aria-hidden="true"><b>02</b>VS Code</div>
     <div>
       <h2 id="vsc-h">For the code you write yourself</h2>
       <p class="intro">The VS Code extension keeps your project a normal folder. Save a file and it's on the board, with the running program restarted in about 0.5&nbsp;s. Run file, Stop, a REPL that keeps the program's variables, and a Files view that marks each file ✓ same, ↑ not uploaded, ≠ different or ↓ only on the board. <strong>Install MicroPython…</strong> reads an ESP32's chip, backs up its files and writes the build that fits.</p>
+      <div class="cta"><a class="btn primary" href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench"><svg aria-hidden="true" focusable="false" width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M23.15 2.587 18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z"/></svg>Get the VS Code extension</a></div>
 
       <div class="shots">
         <figure class="shot">
@@ -808,10 +593,10 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
   </div>
 </section>
 
-<!-- 04 INSTALL -->
+<!-- 03 INSTALL -->
 <section class="sec" id="install" aria-labelledby="inst-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>04</b>Install</div>
+    <div class="label" aria-hidden="true"><b>03</b>Install</div>
     <div>
       <h2 id="inst-h">Install</h2>
       <p class="intro">Free and open source under the MIT license. Want Claude to do the board work? Install it in Claude Code or Claude Desktop. Writing the code yourself? Get the VS Code extension. They work together: both can share the board's port.</p>
@@ -875,10 +660,10 @@ mpywb sync --dry-run</code></pre></div>
   </div>
 </section>
 
-<!-- 05 FAQ -->
+<!-- 04 FAQ -->
 <section class="sec" id="faq" aria-labelledby="faq-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>05</b>FAQ</div>
+    <div class="label" aria-hidden="true"><b>04</b>FAQ</div>
     <div>
       <h2 id="faq-h">Questions</h2>
       <div class="faq">
