@@ -407,7 +407,7 @@ footer :focus-visible{outline-color:#f0d897}
   <div class="wrap hero-grid">
     <div>
       <h1 id="h1">MicroPython development, <em>directly</em> from Claude.</h1>
-      <p class="lede">Plug in an ESP32 or a Raspberry Pi Pico and say what you want. Claude installs MicroPython, uploads your code, runs it, reads the error and fixes it. For the code you write yourself there's a Thonny-style VS Code extension. Free and open source: no account, no usage limit.</p>
+      <p class="lede">Plug in an ESP32 or a Raspberry Pi Pico and say what you want. Claude installs MicroPython, uploads your code, runs it, reads the error and fixes it, using fewer tokens than doing it through a terminal. For the code you write yourself there's a Thonny-style VS Code extension. Free and open source: no account, no usage limit.</p>
     </div>
     <div>
       <p class="works-h">Works with</p>
@@ -658,7 +658,7 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
                   <li>After renaming or moving a file, delete the old copy from the board by hand. If you don't, it can hide a broken import.</li>
                 </ul>
                 <p class="c step">With the board tools I do those steps myself: I upload what changed, run it, read the error and fix it. I can also compare the whole project with the board in one step and remove leftover files if you ask.</p>
-                <p class="c step">It isn't faster per step. Uploading and running take about the same time either way; in a test, a 7-file project took about 4&nbsp;s to upload. What you save is the back-and-forth.</p>
+                <p class="c step">It isn't faster per step. Uploading and running take about the same time either way; in a test, a 7-file project took about 4&nbsp;s to upload. What you save is the back-and-forth, and tokens: each tool answers with only what the board said, so I don't read long command output, retry shell commands or get pasted logs.</p>
                 <p class="c step">If you already use mpremote in a terminal, it's still the better fit for one thing: running code from your computer without copying it to the board (<code>mount</code>).</p>
               </div>
               <div class="transcript" data-s="why" hidden>
@@ -733,7 +733,7 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
       </ul>
       <div class="switch">
         <h3>Coming from Thonny or the Arduino IDE?</h3>
-        <p>You no longer copy code to the board or paste tracebacks into a chat: Claude uploads what changed, runs it, reads the error and fixes it. When you'd rather write the code yourself, the VS Code extension gives you Thonny's Run (F5), Stop, REPL and file view. No account, no sign-in, no monthly limit: the tools are free and run on your computer. You only need Claude (or another app that supports MCP).</p>
+        <p>You no longer copy code to the board or paste tracebacks into a chat: Claude uploads what changed, runs it, reads the error and fixes it. It also uses fewer tokens: each tool answers with only what the board printed. When you'd rather write the code yourself, the VS Code extension gives you Thonny's Run (F5), Stop, REPL and file view. No account, no sign-in, no monthly limit: the tools are free and run on your computer. You only need Claude (or another app that supports MCP).</p>
       </div>
     </div>
   </div>
