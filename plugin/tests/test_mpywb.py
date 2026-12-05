@@ -301,7 +301,8 @@ class SharedLinkTest(unittest.TestCase):
                     json.dump({"port": "/dev/fake0", "pid": os.getpid(), "tcp_port": srv.getsockname()[1], "token": "t0k"}, fh)
                 info = linkclient.find_link("/dev/fake0")
                 self.assertIsNotNone(info)
-                self.assertIsInstance(tools.open_board("/dev/fake0"), linkclient.LinkBoard)
+                with tools.open_board("/dev/fake0") as b:  # closing releases the port lock (Windows can't delete it open)
+                    self.assertIsInstance(b, linkclient.LinkBoard)
                 text, r = tools.tool_run_code("print('hello')", port="/dev/fake0")
                 self.assertEqual(r["output"], "hello\n")
                 self.assertIn("Finished.", text)
@@ -625,7 +626,9 @@ class RunFileUploadsAndChecksTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def write(self, rel, text):
-        with open(os.path.join(self.project, rel), "w", encoding="utf-8") as f:
+        # newline="": the same bytes on every OS (text mode would write \r\n on Windows,
+        # which really differs from the board copies below, so run_file would rightly upload them)
+        with open(os.path.join(self.project, rel), "w", encoding="utf-8", newline="") as f:
             f.write(text)
 
     def test_a_changed_imported_module_is_uploaded_before_running(self):
