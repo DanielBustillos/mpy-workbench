@@ -287,31 +287,59 @@ def _plan(port, info, build, offset, files, keep_files=True):
 
 # --- the tools ---
 
-def tool_firmware_info(port=None):
-    """What chip the board has, what runs on it now and which MicroPython build fits it."""
+def _step(msg):
+    """A progress line on stderr for the VS Code extension (MPYWB_PROGRESS=1), which shows it while it works."""
+    if os.environ.get("MPYWB_PROGRESS") == "1":
+        import sys
+        sys.stderr.write("MPYWB_STEP:%s\n" % msg)
+        sys.stderr.flush()
+
+
+def firmware_data(port=None):
+    """firmware_info as data: {port, chip: parse_chip, current, files, board, fits: build or None,
+    why, notes, offset, up_to_date, others: {build name: newest version}, unsupported}."""
     port = _check_port(port)
+    _step("Asking the board whether it runs MicroPython")
     current, files = _current_micropython(port)
+    _step("Reading the chip with esptool")
     with _HeldPort(port):
         info = read_chip(port)
-    lines = ["Port: %s" % port] + describe_chip(info)
-    lines.append("Now running: %s" % (current or "not MicroPython (or a program that doesn't let the REPL in)"))
     board, variant, why, notes = pick_variant(info)
+    out = {"port": port, "chip": info, "current": current, "files": sorted(files) if files else [], "board": board,
+           "fits": None, "why": why, "notes": notes, "offset": None, "up_to_date": False, "others": {}, "unsupported": None}
     if not board:
-        return "\n".join(lines + [why])
+        out["unsupported"] = why
+        return out
+    _step("Looking up %s on micropython.org" % board)
     page = download_page(board)
     name = board + ("-" + variant if variant else "")
     best = choose_build(page["builds"], name)
-    if best and current and current.split(" on ")[0] == "MicroPython " + best["version"].lstrip("v"):
+    out["fits"] = best
+    out["offset"] = page["offset"] or OFFSETS.get(info["chip"], "0")
+    out["up_to_date"] = bool(best and current and current.split(" on ")[0] == "MicroPython " + best["version"].lstrip("v"))
+    out["others"] = {n: v for n, v in variants_by_name(page["builds"]).items() if n != name}
+    out["name"] = name
+    return out
+
+
+def tool_firmware_info(port=None):
+    """What chip the board has, what runs on it now and which MicroPython build fits it."""
+    d = firmware_data(port)
+    lines = ["Port: %s" % d["port"]] + describe_chip(d["chip"])
+    lines.append("Now running: %s" % (d["current"] or "not MicroPython (or a program that doesn't let the REPL in)"))
+    if d["unsupported"]:
+        return "\n".join(lines + [d["unsupported"]])
+    best, name = d["fits"], d["name"]
+    if d["up_to_date"]:
         lines.append("It already has the newest stable MicroPython (%s); the build that fits is %s." % (best["version"], name))
     elif best:
-        lines.append("Fits: %s, MicroPython %s (%s), written at %s\n  %s" % (
-            name, best["version"], why, page["offset"] or OFFSETS.get(info["chip"], "0"), best["url"]))
+        lines.append("Fits: %s, MicroPython %s (%s), written at %s\n  %s" % (name, best["version"], d["why"], d["offset"], best["url"]))
     else:
-        lines.append("No stable %s build found on %s/download/%s/" % (name, SITE, board))
-    others = {n: v for n, v in variants_by_name(page["builds"]).items() if n != name}
-    if others:
-        lines.append("Other builds for this chip: " + ", ".join("%s (%s)" % (n, v) for n, v in sorted(others.items())))
-    lines += ["Note: " + n for n in notes]
+        lines.append("No stable %s build found on %s/download/%s/" % (name, SITE, d["board"]))
+    if d["others"]:
+        lines.append("Other builds for this chip: " + ", ".join("%s (%s)" % (n, v) for n, v in sorted(d["others"].items())))
+    lines += ["Note: " + n for n in d["notes"]]
+    files = d["files"]
     if files:
         lines.append("%d file%s on the board (install_firmware keeps a copy and puts them back)." % (len(files), "" if len(files) == 1 else "s"))
     return "\n".join(lines)
@@ -380,7 +408,9 @@ def tool_install_firmware(port=None, firmware=None, version=None, confirm=False,
     from .tools import project_dir
     port = _check_port(port)
     project = project or project_dir()
+    _step("Asking the board whether it runs MicroPython")
     current, files = _current_micropython(port)
+    _step("Reading the chip with esptool")
     with _HeldPort(port):
         info = read_chip(port)
     board, variant, why, notes = pick_variant(info)
@@ -410,8 +440,10 @@ def tool_install_firmware(port=None, firmware=None, version=None, confirm=False,
     done = []
     folder = None
     if keep_files and files:
+        _step("Copying the board's %d file(s) to the project" % len(files))
         folder = _backup(port, files, project)
         done.append("Copied the board's %d file(s) to %s" % (len(files), os.path.relpath(folder, project)))
+    _step("Downloading %s" % build["url"].rsplit("/", 1)[-1])
     path = fetch(build)
     kind = image_chip(path)
     if kind != info["chip"]:
@@ -422,6 +454,7 @@ def tool_install_firmware(port=None, firmware=None, version=None, confirm=False,
     done.append("Downloaded %s (%d KB, sha256 %s…), checked: image for %s" % (
         os.path.basename(path), os.path.getsize(path) // 1024, sha[:12], kind))
     with _HeldPort(port):
+        _step("Erasing the flash")
         code, out = esptool(port, ["erase-flash"], timeout=180)
         if code:
             raise BoardError(_esptool_failure(port, out) + "\n\nSo far: " + "; ".join(done)
@@ -429,6 +462,7 @@ def tool_install_firmware(port=None, firmware=None, version=None, confirm=False,
         done.append("Erased the flash")
         time.sleep(1)
         _wait_for_port(port, 15)
+        _step("Writing MicroPython %s" % build["version"])
         code, out = esptool(port, ["--baud", "460800", "write-flash", offset, path], timeout=300)
         if code:  # some USB-serial chips can't do 460800
             code, out = esptool(port, ["write-flash", offset, path], timeout=600)
@@ -437,11 +471,13 @@ def tool_install_firmware(port=None, firmware=None, version=None, confirm=False,
                              + ". The board is erased and has no firmware now: run install_firmware again.")
         m = re.search(r"Wrote \d+ bytes.*?in ([\d.]+) seconds", out)
         done.append("Wrote %s at %s%s and esptool verified it" % (build["name"], offset, " in %s s" % m.group(1) if m else ""))
+    _step("Waiting for MicroPython to start")
     time.sleep(2)
     _wait_for_port(port, 30)
     now = _new_version(port)
     done.append("The board answers: " + now)
     if folder:
+        _step("Putting the files back")
         try:
             n = _restore(port, folder, files)
             done.append("Put back the %d file(s) (the copy stays in %s)" % (n, os.path.relpath(folder, project)))

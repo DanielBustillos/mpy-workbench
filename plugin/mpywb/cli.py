@@ -83,7 +83,8 @@ def main(argv=None):
     p = sub.add_parser("rescue", help="stop a program that took over the board and rename /main.py")
     p.add_argument("--wait", type=float, default=20)
     p.add_argument("--keep-main", action="store_true")
-    sub.add_parser("firmware", help="which chip the board has and which MicroPython build fits it")
+    p = sub.add_parser("firmware", help="which chip the board has and which MicroPython build fits it")
+    p.add_argument("--json", action="store_true", help="print the answer as JSON")
     p = sub.add_parser("flash", help="erase the board and write MicroPython (without --yes it only shows the plan)")
     p.add_argument("build", nargs="?", help="e.g. ESP32_GENERIC_S3-SPIRAM_OCT (default: the one that fits)")
     p.add_argument("--version", dest="mp_version", help="MicroPython version, e.g. 1.28.0 (default: newest stable)")
@@ -153,7 +154,11 @@ def main(argv=None):
             text = tools.tool_rescue(a.port, a.wait, not a.keep_main)
         elif a.cmd == "firmware":
             from . import firmware
-            text = firmware.tool_firmware_info(a.port)
+            if a.json:
+                import json
+                text = json.dumps(firmware.firmware_data(a.port))
+            else:
+                text = firmware.tool_firmware_info(a.port)
         elif a.cmd == "flash":
             from . import firmware
             text = firmware.tool_install_firmware(a.port, a.build, a.mp_version, a.yes, not a.no_keep)

@@ -54,6 +54,7 @@ import { MIN_COMPRESS_BYTES } from "./compressedUpload";
 import { countSuccess, readReviewState, shouldAskForReview, afterReviewAnswer, REVIEW_URL } from "./reviewPrompt";
 import { createHash } from "node:crypto";
 import { readBase, readSyncedFile, recordOf, writeSyncedFile } from "./syncedRecord";
+import { installMicroPython } from "./firmwareInstall";
 
 export function activate(context: vscode.ExtensionContext) {
   // Check if mpremote is available
@@ -811,6 +812,8 @@ export function activate(context: vscode.ExtensionContext) {
       await flushPendingUploads(false);
     }),
     vscode.commands.registerCommand("mpyWorkbench.uploadPending", () => flushPendingUploads(true)),
+    vscode.commands.registerCommand("mpyWorkbench.installMicroPython", () =>
+      installMicroPython(context.extensionPath, context.globalStorageUri.fsPath, () => { tree.clearCache(); tree.refreshTree(); })),
     vscode.commands.registerCommand("mpyWorkbench.releasePort", async () => {
       await mp.closeBoardLink();
       vscode.window.setStatusBarMessage("Board: serial port released (it reconnects on the next action)", 4000);

@@ -1,7 +1,8 @@
 # Cambios
 
-## [Sin publicar]
+## [0.5.0] - 2026-12-05
 ### Añadido
+- **Install MicroPython…** (paleta y menú de la placa): lee el chip de una ESP32 con esptool (se instala solo la primera vez), ofrece el firmware de micropython.org que le corresponde (y las otras variantes del chip) y, tras confirmar, borra la placa y lo graba, con el avance en una notificación. Los archivos que tenía se copian a `.mpy-workbench/backups/` y se devuelven. Mientras se graba, ninguna otra acción toma el puerto. Usa el mismo código que el plugin de Claude Code (va dentro de la extensión). Raspberry Pi Pico: todavía no.
 - **La vista Files dice qué lado cambió**: además de ↑ (cambió aquí: la placa tiene la versión vieja), marca ↓ cambió en la placa (esta copia es la vieja), ≠ cambió en los dos lados, y archivos borrados en la placa o aquí desde la última sincronización. Los menús ofrecen subir o bajar según el caso.
 - **Registro compartido con el plugin de Claude**: lo que tenían la placa y el proyecto la última vez que coincidían se guarda en `.mpy-workbench/synced.json` (antes, solo los hashes en el estado del workspace). Lo que sube la extensión cuenta para Claude y al revés.
 - **Un registro por placa**: cada placa se reconoce por su `machine.unique_id()` (se lee junto con sus archivos, sin costo extra). Si conectas otra placa, sus archivos se comparan con lo que se le subió a ella, no a la primera. Bajar un archivo de la placa también cuenta como sincronizarlo.

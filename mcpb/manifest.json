@@ -102,6 +102,14 @@
     {
       "name": "rescue_board",
       "description": "Get back a board a program has taken over and rename /main.py so it starts at the REPL."
+    },
+    {
+      "name": "firmware_info",
+      "description": "Read an ESP32's chip with esptool and say which MicroPython build from micropython.org fits it."
+    },
+    {
+      "name": "install_firmware",
+      "description": "Put MicroPython on an ESP32 or update it (erases the board; asks first, keeps the board's files)."
     }
   ],
   "user_config": {

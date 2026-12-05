@@ -56,6 +56,7 @@ async function buildMpremoteTerminalCommand(args: string[]): Promise<string> {
  * Only character devices are accepted, so a bad setting cannot overwrite a file.
  */
 async function writeRawToSerialPort(port: string, data: Buffer): Promise<void> {
+  mp.refuseIfReserved(port);
   if (process.platform === "win32") {
     throw new Error("Direct serial write is not supported on Windows");
   }

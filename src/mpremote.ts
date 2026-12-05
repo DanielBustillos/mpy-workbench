@@ -170,8 +170,23 @@ export function currentBoardLink(): BoardLink | undefined {
   return link && !link.closed ? link : undefined;
 }
 
+// While MicroPython is being installed, esptool owns the port: nothing else may open it.
+let reserved: { port: string; why: string } | undefined;
+
+/** Keeps every board operation off `port` (they fail at once with `why`) until the returned function is called. */
+export function reservePort(port: string, why: string): () => void {
+  const r = { port, why };
+  reserved = r;
+  return () => { if (reserved === r) reserved = undefined; };
+}
+
+export function refuseIfReserved(port: string | undefined): void {
+  if (reserved && port && port === reserved.port) throw new Error(`${reserved.why}: wait until it finishes`);
+}
+
 /** The link for `port`, started if needed. Rejects like mpremote when the port is busy. */
 export async function getBoardLink(port: string): Promise<BoardLink> {
+  refuseIfReserved(port);
   if (link && !link.closed && link.port === port) return link;
   if (linkStarting) {
     const l = await linkStarting.catch(() => undefined);
@@ -239,6 +254,7 @@ async function runViaLink(port: string, args: string[], retries: number): Promis
 
 export function runMpremote(args: string[], opts: { cwd?: string; retryOnFailure?: boolean } = {}): Promise<{ stdout: string; stderr: string }>{
   const port = args[0] === "connect" ? args[1] : undefined;
+  try { refuseIfReserved(port); } catch (e) { return Promise.reject(e); }
   if (port && port !== "auto" && port !== "list" && !args.includes("repl") && boardLinkEnabled()) {
     const rest = args.slice(2);
     return runViaLink(port, rest, opts.retryOnFailure !== false ? 2 : 0).catch(e => {

@@ -3,7 +3,7 @@
   "icon": "media/logo.png",
   "displayName": "MPY Workbench – MicroPython",
   "description": "Run, sync & REPL on ESP32/Pico: work on the board as if it were a local folder. Via mpremote.",
-  "version": "0.4.5",
+  "version": "0.5.0",
   "publisher": "DanielBucam",
   "engines": {
     "vscode": "^1.84.0"
@@ -324,6 +324,12 @@
         "command": "mpyWorkbench.showLog",
         "title": "Show Log",
         "category": "MPY Workbench"
+      },
+      {
+        "command": "mpyWorkbench.installMicroPython",
+        "title": "Install MicroPython…",
+        "category": "MPY Workbench",
+        "icon": "$(chip)"
       },
       {
         "command": "mpyWorkbench.releasePort",
