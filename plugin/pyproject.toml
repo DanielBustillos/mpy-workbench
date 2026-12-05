@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mpy-workbench"
-version = "0.2.3"
+version = "0.3.0"
 description = "Run, upload and debug MicroPython on a board over USB, from the terminal or any MCP client (Claude Code, Cursor…)."
 readme = "README.md"
 license = "MIT"
