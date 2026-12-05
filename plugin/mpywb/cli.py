@@ -67,9 +67,10 @@ def main(argv=None):
         serve()
         return 0
 
-    from . import tools
+    from . import portlock, tools
     from .board import BoardError
 
+    portlock.task = "mpywb " + a.cmd
     if a.cmd == "follow" and a.log:
         from . import follow
         return follow.run_daemon(a.port, a.log, a.parent or 0)

@@ -326,7 +326,7 @@ def open_port(port, wait=OPEN_WAIT):
     end = time.monotonic() + wait
     while True:
         try:
-            return Board(port)
+            return Board(port, diagnose=time.monotonic() >= end)
         except BoardError:
             if time.monotonic() >= end:
                 raise

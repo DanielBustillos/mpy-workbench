@@ -7,8 +7,9 @@ this computer is /lib/util.py on the board.
 """
 import difflib
 import os
+import warnings
 
-from . import follow, sync
+from . import follow, portlock, sync
 from .board import Board, BoardError, list_ports, pick_port
 from .linkclient import LinkBoard, find_link
 
@@ -16,13 +17,33 @@ SKIP_DIRS = {".git", ".hg", ".svn", "__pycache__", "node_modules", ".venv", "ven
 SKIP_FILES = {".DS_Store"}
 
 
-def open_board(port, why="the board was needed for another command"):
+def open_board(port, why="the board was needed for another command", wait=None):
     """The board on `port`: through VS Code's shared link when the MPY Workbench
     extension holds the port, else by opening the port directly. A follower writing a
-    running program's output to the log gives the port up first."""
-    follow.stop(port, why)
-    info = find_link(port)
-    return LinkBoard(port, info) if info else Board(port)
+    running program's output to the log gives the port up first. While the board is
+    open no other MPY Workbench process (another Claude Code session, the hook, the
+    command line) uses it: they wait up to `wait` seconds for it (portlock.py)."""
+    portlock.acquire(port, wait)
+    try:
+        follow.stop(port, why)
+        info = find_link(port)
+        b = LinkBoard(port, info) if info else Board(port)
+    except BaseException:
+        portlock.release(port)
+        raise
+    close = b.close
+    released = []
+
+    def close_and_release():
+        try:
+            close()
+        finally:
+            if not released:  # closing twice releases once
+                released.append(True)
+                portlock.release(port)
+
+    b.close = close_and_release
+    return b
 
 
 def project_dir():
@@ -49,6 +70,50 @@ def device_path_for(local, device_path=None):
     if device_path:
         return device_path if device_path.startswith("/") else "/" + device_path
     return "/" + (project_relative(local) or os.path.basename(local))
+
+
+def check_syntax(files):
+    """Compiles the .py files of `files` ({name shown: path}) with this computer's
+    Python, which reads the same syntax as MicroPython (MicroPython's is a subset).
+    Returns (errors, warnings), each a list of readable lines; an error means the board
+    would reject the file too. MPYWB_SYNTAX_CHECK=0 turns the check off."""
+    errors, notes = [], []
+    if os.environ.get("MPYWB_SYNTAX_CHECK") == "0":
+        return errors, notes
+    for name, path in sorted(files.items()):
+        if not path.endswith(".py"):
+            continue
+        try:
+            with open(path, "rb") as f:
+                src = f.read()
+        except OSError:
+            continue
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # e.g. invalid escape sequences: MicroPython doesn't mind
+                compile(src, name, "exec", dont_inherit=True)
+        except (SyntaxError, ValueError) as e:
+            where = "%s, line %s" % (name, getattr(e, "lineno", None) or "?")
+            msg = getattr(e, "msg", None) or str(e)
+            if isinstance(e, TabError) or "future feature" in msg:
+                # MicroPython counts a tab as up to 8 spaces and has its own __future__: it may accept these
+                notes.append("%s: %s (uploaded anyway: MicroPython may accept it)" % (where, msg))
+                continue
+            text = (getattr(e, "text", None) or "").rstrip("\n")
+            line = "%s: %s" % (where, msg)
+            if text.strip():
+                col = max(1, getattr(e, "offset", None) or 1)
+                lead = len(text) - len(text.lstrip())
+                line += "\n    %s\n    %s^" % (text.strip(), " " * max(0, col - 1 - lead))
+            errors.append(line)
+    return errors, notes
+
+
+def _refuse_syntax(errors):
+    """BoardError for files that don't compile: nothing is uploaded."""
+    raise BoardError("Syntax error, so nothing was uploaded (the board would reject %s too):\n%s\n"
+                     "Fix it and try again. (If MicroPython accepts this file, which is rare, set MPYWB_SYNTAX_CHECK=0.)"
+                     % ("this file" if len(errors) == 1 else "these files", "\n".join(errors)))
 
 
 def _status_line(r, timeout, live=None):
@@ -98,13 +163,44 @@ def tool_run_file(path, port=None, timeout=10.0, stop_at_timeout=False, device_p
     trace = project_relative(local) or os.path.basename(local)
     port = pick_port(port)
     live = None
+    in_project = project_relative(local) is not None
     with open_board(port) as b:
         b.stop()
-        state = b.put(local, dev)
-        r = b.run(run_file_code(dev, trace), timeout=timeout, stop_at_timeout=stop_at_timeout)
+        uploaded, notes, checked, known, fresh = [], [], 1, {}, ()
+        if in_project:
+            # the modules it imports may have changed too: bring every changed project file over
+            c, files, board_hashes = _project_state(b, board_only=False)
+            todo = c["differs"] + c["local_only"]
+            checked, known = len(files), board_hashes
+            fresh = ["/" + rel for rel in files if rel.endswith(".py")]
+            changed = {rel: files[rel] for rel in todo}
+            changed[trace] = local
+            errors, notes = check_syntax(changed)
+            if errors:
+                _refuse_syntax(errors)
+            for rel in todo:
+                if files[rel] == local and dev != "/" + rel:
+                    continue  # uploaded to its device_path below
+                if b.put(files[rel], "/" + rel, board_hashes.get("/" + rel)) == "uploaded":
+                    uploaded.append("/" + rel)
+        else:
+            errors, notes = check_syntax({trace: local})
+            if errors:
+                _refuse_syntax(errors)
+        if dev not in uploaded and b.put(local, dev, known.get(dev, False)) == "uploaded":
+            uploaded.append(dev)
+        r = b.run(run_file_code(dev, trace, fresh), timeout=timeout, stop_at_timeout=stop_at_timeout)
         if r["still_running"]:
             live = _keep_following(b, port, dev, r)
-    header = "Ran %s on the board (%s, %s)." % (dev, port, "uploaded first" if state == "uploaded" else "board copy was already up to date")
+    if uploaded:
+        done = "uploaded first: %s" % ", ".join(uploaded)
+    elif in_project:
+        done = "all %d project files were already up to date on the board" % checked
+    else:
+        done = "board copy was already up to date"
+    header = "Ran %s on the board (%s, %s)." % (dev, port, done)
+    if notes:
+        header += "\nWarning: " + "\nWarning: ".join(notes)
     return _format_run(r, timeout, header, live), r
 
 
@@ -177,21 +273,24 @@ def tool_upload(path, port=None, device_path=None):
     local = local_path(path)
     if not os.path.exists(local):
         raise BoardError("No such file or folder on this computer: %s" % local)
+    if os.path.isdir(local):
+        base_dev = device_path_for(local, device_path).rstrip("/")
+        pairs = [(f, base_dev + "/" + os.path.relpath(f, local).replace(os.sep, "/")) for f in _walk(local)]
+    else:
+        pairs = [(local, device_path_for(local, device_path))]
+    errors, notes = check_syntax({project_relative(f) or f: f for f, _ in pairs})
+    if errors:
+        _refuse_syntax(errors)
     port = pick_port(port)
     lines = []
     with open_board(port) as b:
         b.stop()
-        if os.path.isdir(local):
-            base_dev = device_path_for(local, device_path).rstrip("/")
-            for f in _walk(local):
-                dev = base_dev + "/" + os.path.relpath(f, local).replace(os.sep, "/")
-                lines.append("%-9s %s" % (b.put(f, dev), dev))
-        else:
-            dev = device_path_for(local, device_path)
-            lines.append("%-9s %s" % (b.put(local, dev), dev))
+        for f, dev in pairs:
+            lines.append("%-9s %s" % (b.put(f, dev), dev))
     if not lines:
         return "Nothing to upload in %s." % local
-    return "Upload to %s (each file checked by SHA-256):\n%s" % (port, "\n".join(lines))
+    warn = "".join("\nWarning: " + n for n in notes)
+    return "Upload to %s (each file checked by SHA-256):\n%s%s" % (port, "\n".join(lines), warn)
 
 
 def tool_list_files(path="/", port=None):
@@ -209,14 +308,20 @@ def tool_read_file(path, port=None):
         return b.read_text(path)
 
 
-def _project_state(b):
-    """Compares the project with the board: (comparison, local {rel: abs}, local hashes)."""
+def _project_state(b, board_only=True):
+    """Compares the project with the board: (comparison, local {rel: abs}, board hashes).
+    board_only=False skips listing the whole board (faster): files only on the board
+    are then not reported."""
     project = project_dir()
     ignored = sync.load_ignore(project)
     files = sync.local_files(project, ignored)
     local_hashes = {rel: sync.file_sha256(p) for rel, p in files.items()}
-    board_files, _ = b.walk("/")
-    board_hashes = b.hashes(["/" + rel for rel in files if "/" + rel in board_files])
+    if board_only:
+        board_files, _ = b.walk("/")
+        board_hashes = b.hashes(["/" + rel for rel in files if "/" + rel in board_files])
+    else:
+        board_files = {}
+        board_hashes = b.hashes(["/" + rel for rel in files])  # None for the missing ones
     for rel in files:
         board_hashes.setdefault("/" + rel, None)
     return sync.compare(local_hashes, board_hashes, board_files, ignored), files, board_hashes
@@ -269,9 +374,12 @@ def tool_sync(port=None, delete=False, dry_run=False):
         c, files, board_hashes = _project_state(b)
         todo = c["differs"] + c["local_only"]
         removed = c["board_only"] if delete else []
+        errors, notes = check_syntax({rel: files[rel] for rel in todo})
         if dry_run:
-            return "Dry run on %s, nothing changed.\nWould upload: %s\nWould delete: %s\n%s" % (
+            return ("Syntax errors (sync would refuse to upload):\n%s\n" % "\n".join(errors) if errors else "") + "Dry run on %s, nothing changed.\nWould upload: %s\nWould delete: %s\n%s" % (
                 port, ", ".join(todo) or "nothing", ", ".join(removed) or "nothing", _summary(c))
+        if errors:
+            _refuse_syntax(errors)
         lines = []
         for rel in todo:
             lines.append("%-9s /%s" % (b.put(files[rel], "/" + rel, board_hashes.get("/" + rel)), rel))
@@ -279,6 +387,7 @@ def tool_sync(port=None, delete=False, dry_run=False):
             b.delete("/" + rel)
             lines.append("deleted   /%s" % rel)
     kept = "" if delete or not c["board_only"] else "\nOnly on the board (kept; delete=true removes them): " + ", ".join(c["board_only"])
+    kept += "".join("\nWarning: " + n for n in notes)
     if not lines:
         return "The board already matches the project (%d files)." % len(c["same"]) + kept
     return "Synced the project to %s:\n%s%s" % (port, "\n".join(lines), kept)
@@ -315,8 +424,13 @@ def hook_upload(event):
         port = pick_port()
     except BoardError:
         return None  # no board, or several: run_file/upload will say which
+    errors, notes = check_syntax({rel: local})
+    if errors:
+        return ("Auto-upload: %s was NOT uploaded to the board, it has a syntax error (the board keeps the old "
+                "copy):\n%s" % (rel, "\n".join(errors)))
+    portlock.task = "the auto-upload hook (%s)" % rel
     try:
-        with open_board(port) as b:
+        with open_board(port, wait=3) as b:
             b.stop()
             state = b.put(local, "/" + rel)
     except BoardError as e:
