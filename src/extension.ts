@@ -34,6 +34,7 @@ import {
   rerunLastFile,
   onBoardShaRemembered,
   setBoardShaStore,
+  reloadBoardSha,
   getConfiguredDevice
 } from "./mpremoteCommands";
 import { RunOnSave } from "./runOnSave";
@@ -48,6 +49,7 @@ import { needsDownload, needsUpload } from "./batchTransfer";
 import { MIN_COMPRESS_BYTES } from "./compressedUpload";
 import { countSuccess, readReviewState, shouldAskForReview, afterReviewAnswer, REVIEW_URL } from "./reviewPrompt";
 import { createHash } from "node:crypto";
+import { readSyncedFile, writeSyncedFile } from "./syncedRecord";
 
 export function activate(context: vscode.ExtensionContext) {
   // Check if mpremote is available
@@ -311,13 +313,35 @@ export function activate(context: vscode.ExtensionContext) {
     save: items => context.workspaceState.update(PENDING_KEY, items)
   });
 
-  // Hashes of what was uploaded, kept between sessions: a file changed while VS Code
-  // was closed still shows as "changed here" (↑) instead of "different" (≠)
+  // What the board and the project held when they last matched, kept between sessions
+  // and shared with the Claude plugin in .mpy-workbench/synced.json: a file that differs
+  // shows which side changed. Before the project is initialized it lives in the
+  // workspace state (older versions kept only the hashes there).
   const BOARD_SHA_KEY = "mpyWorkbench.uploadedHashes";
+  const wsDir = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   setBoardShaStore({
-    load: () => context.workspaceState.get<Record<string, string>>(BOARD_SHA_KEY),
-    save: v => { void context.workspaceState.update(BOARD_SHA_KEY, v); }
+    load: () => {
+      const out: Record<string, [string, number]> = {};
+      const legacy = context.workspaceState.get<Record<string, string | [string, number]>>(BOARD_SHA_KEY) ?? {};
+      for (const [k, v] of Object.entries(legacy)) out[k] = typeof v === "string" ? [v, -1] : v;
+      const dir = wsDir();
+      return { ...out, ...(dir ? readSyncedFile(dir) ?? {} : {}) };
+    },
+    save: (updates, removed, all) => {
+      const dir = wsDir();
+      if (!dir || !writeSyncedFile(dir, updates, removed)) void context.workspaceState.update(BOARD_SHA_KEY, all);
+    }
   });
+  {
+    // The plugin writes the same file: take its changes, then redraw the marks
+    const ws0 = vscode.workspace.workspaceFolders?.[0];
+    if (ws0) {
+      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(ws0, ".mpy-workbench/synced.json"));
+      const reload = () => { reloadBoardSha(); tree.refreshMarks(); };
+      watcher.onDidChange(reload); watcher.onDidCreate(reload);
+      context.subscriptions.push(watcher);
+    }
+  }
 
   /**
    * The board was just read after connecting: with auto-sync, what was saved here while
@@ -383,10 +407,11 @@ export function activate(context: vscode.ExtensionContext) {
       } catch {
         return; // deleted locally since: nothing left to upload
       }
-      const sha = createHash("sha256").update(await fs.readFile(item.localPath)).digest("hex");
+      const bytes = await fs.readFile(item.localPath);
+      const sha = createHash("sha256").update(bytes).digest("hex");
       await withAutoSuspend(() => mp.cpToDevice(item.localPath, item.devicePath));
       // Run file can then skip its board check for this file
-      rememberBoardSha(item.devicePath, sha);
+      rememberBoardSha(item.devicePath, sha, bytes.length);
       tree.addNode(item.devicePath, false);
     });
     // Pending files are saves that auto-sync could not upload: show the outcome too
@@ -1571,9 +1596,10 @@ export function activate(context: vscode.ExtensionContext) {
   async function uploadSavedOne(item: PendingUpload, quiet: boolean): Promise<PendingUpload[]> {
     syncIndicator.begin();
     try {
-      const sha = createHash("sha256").update(await fs.readFile(item.localPath)).digest("hex");
+      const bytes = await fs.readFile(item.localPath);
+      const sha = createHash("sha256").update(bytes).digest("hex");
       await withAutoSuspend(() => mp.cpToDevice(item.localPath, item.devicePath));
-      rememberBoardSha(item.devicePath, sha);
+      rememberBoardSha(item.devicePath, sha, bytes.length);
       syncIndicator.end(item.rel);
       tree.addNode(item.devicePath, false);
       pending.remove(item.devicePath);

@@ -1,5 +1,12 @@
 # Cambios
 
+## [Sin publicar]
+### Añadido
+- **La vista Files dice qué lado cambió**: además de ↑ (cambió aquí: la placa tiene la versión vieja), marca ↓ cambió en la placa (esta copia es la vieja), ≠ cambió en los dos lados, y archivos borrados en la placa o aquí desde la última sincronización. Los menús ofrecen subir o bajar según el caso.
+- **Registro compartido con el plugin de Claude**: lo que tenían la placa y el proyecto la última vez que coincidían se guarda en `.mpy-workbench/synced.json` (antes, solo los hashes en el estado del workspace). Lo que sube la extensión cuenta para Claude y al revés.
+### Cambiado
+- **Leer la placa es más rápido**: solo se calcula el hash de un archivo de la placa cuando su tamaño no basta para saber su estado (mismo tamaño que el local y distinto al de la última sincronización). Abrir un archivo en la flash de una ESP32-S3 cuesta ~25 ms. Un cambio hecho en la placa que deja el archivo del mismo tamaño no se ve hasta que el archivo se lee.
+
 ## [0.4.5] - 2026-12-04
 ### Añadido
 - **El enlace con la placa se comparte con el plugin de Claude Code**: mientras VS Code tiene el puerto, el enlace también escucha en 127.0.0.1 (con una clave al azar en `~/.mpy-workbench/links/`, que solo tu usuario puede leer). El plugin manda por ahí sus operaciones en lugar de fallar con "port in use", y lo que corre se ve en la terminal MPY Board. Ya no hace falta "Release Serial Port" para usar Claude.

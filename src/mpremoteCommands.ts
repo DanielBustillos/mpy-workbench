@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
+import * as fsSync from "node:fs";
 import { constants as fsConstants } from "node:fs";
 import * as mp from "./mpremote";
 import { getPythonPath } from "./pythonInterpreter";
@@ -227,14 +228,22 @@ export type RunFileHooks = {
  * the run code still checks the hash on the board before running.
  */
 const boardSha = new Map<string, string>();
+/** Size of those files, when known (the shared record keeps it for a quick check). */
+const boardSize = new Map<string, number>();
+/** Changes not saved yet: board path → [sha, size], and removed paths. */
+let unsavedSha: Record<string, [string, number]> = {};
+let unsavedRemoved: string[] = [];
 /** Board paths this session uploaded or checked, so their folder exists on the board. */
 const boardPaths = new Set<string>();
 /** True when this session uploaded (or checked) `devicePath`, so its folder exists on the board. */
 export function knowsBoardFile(devicePath: string): boolean { return boardPaths.has(devicePath); }
 /** The board copy of `devicePath` is known to have this hash (it was uploaded or checked). */
-export function rememberBoardSha(devicePath: string, sha256: string): void {
+export function rememberBoardSha(devicePath: string, sha256: string, size?: number): void {
   boardSha.set(devicePath, sha256.toLowerCase());
+  if (size !== undefined && size >= 0) boardSize.set(devicePath, size);
+  else boardSize.delete(devicePath);
   boardPaths.add(devicePath);
+  unsavedSha[devicePath] = [sha256.toLowerCase(), boardSize.get(devicePath) ?? -1];
   saveBoardSha();
   for (const l of boardShaListeners) { try { l(devicePath, sha256.toLowerCase()); } catch { /* ignore */ } }
 }
@@ -246,12 +255,20 @@ export function onBoardShaRemembered(l: (devicePath: string, sha256: string) => 
 }
 /** Hash of what this session last put on the board at `devicePath`, if known. */
 export function rememberedBoardSha(devicePath: string): string | undefined { return boardSha.get(devicePath); }
+/** Size of that file when it was remembered, if known. */
+export function rememberedBoardSize(devicePath: string): number | undefined { return boardSize.get(devicePath); }
 /** Forget one board path (and anything under it), or everything when called without a path. */
 export function forgetBoardSha(devicePath?: string): void {
-  if (devicePath === undefined) { boardSha.clear(); boardPaths.clear(); return; }
+  if (devicePath === undefined) {
+    unsavedRemoved.push(...boardSha.keys());
+    boardSha.clear(); boardSize.clear(); boardPaths.clear();
+    saveBoardSha();
+    return;
+  }
   const under = (k: string) => k === devicePath || k.startsWith(devicePath.replace(/\/$/, "") + "/");
-  for (const k of [...boardSha.keys()]) if (under(k)) boardSha.delete(k);
+  for (const k of [...boardSha.keys()]) if (under(k)) { boardSha.delete(k); boardSize.delete(k); delete unsavedSha[k]; }
   for (const k of [...boardPaths]) if (under(k)) boardPaths.delete(k);
+  unsavedRemoved.push(devicePath);
   saveBoardSha();
 }
 
@@ -261,18 +278,42 @@ export function forgetBoardSha(devicePath?: string): void {
  * "changed here" (↑) instead of just "different" (≠). A stale entry is harmless: it
  * only counts when the board still has exactly that hash.
  */
-let boardShaStore: { load(): Record<string, string> | undefined; save(v: Record<string, string>): void } | undefined;
+export interface BoardShaStore {
+  load(): Record<string, [string, number]> | undefined;
+  /** The changes since the last save, and every entry (for stores that keep the whole map). */
+  save(updates: Record<string, [string, number]>, removed: string[], all: Record<string, [string, number]>): void;
+}
+let boardShaStore: BoardShaStore | undefined;
 let boardShaSaveTimer: NodeJS.Timeout | undefined;
-export function setBoardShaStore(store: typeof boardShaStore): void {
+export function setBoardShaStore(store: BoardShaStore | undefined): void {
   boardShaStore = store;
-  for (const [k, v] of Object.entries(store?.load() ?? {})) if (!boardSha.has(k)) boardSha.set(k, v);
+  reloadBoardSha();
+}
+/**
+ * Takes the stored record again (the Claude plugin may have written it): its entries
+ * replace what this session remembered, except changes not saved yet.
+ */
+export function reloadBoardSha(): void {
+  for (const [k, [sha, size]] of Object.entries(boardShaStore?.load() ?? {})) {
+    if (unsavedSha[k]) continue;
+    boardSha.set(k, sha);
+    if (size >= 0) boardSize.set(k, size); else boardSize.delete(k);
+  }
 }
 function saveBoardSha(): void {
   if (!boardShaStore || boardShaSaveTimer) return;
   boardShaSaveTimer = setTimeout(() => {
     boardShaSaveTimer = undefined;
-    try { boardShaStore?.save(Object.fromEntries(boardSha)); } catch { /* only costs a ↑ shown as ≠ */ }
+    const updates = unsavedSha, removed = unsavedRemoved;
+    unsavedSha = {}; unsavedRemoved = [];
+    const all: Record<string, [string, number]> = {};
+    for (const [k, v] of boardSha) all[k] = [v, boardSize.get(k) ?? -1];
+    try { boardShaStore?.save(updates, removed, all); } catch { /* only costs a ↑ shown as ≠ */ }
   }, 500);
+}
+
+function localSize(file: string): number | undefined {
+  try { return fsSync.statSync(file).size; } catch { return undefined; }
 }
 
 /**
@@ -339,7 +380,7 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
 
     const decision = decideRun(info, localSha);
     if (decision === "run") {
-      if (info.sha256) rememberBoardSha(devicePath, info.sha256);
+      if (info.sha256) rememberBoardSha(devicePath, info.sha256, localSize(filePath));
       else expectedSha = undefined; // firmware without hashlib: nothing to compare
     } else {
       const upload = "Upload and Run";
@@ -352,7 +393,7 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
       if (choice === upload) {
         try {
           await mp.cpToDevice(filePath, devicePath);
-          rememberBoardSha(devicePath, localSha);
+          rememberBoardSha(devicePath, localSha, localSize(filePath));
           log.info(`Run file: uploaded ${rel} to ${devicePath}`);
           hooks.onUploaded?.(devicePath);
         } catch (err: any) {
@@ -372,7 +413,7 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
       // Over the link the upload is its own fast request, so it is confirmed before running
       try {
         await mp.cpToDevice(filePath, devicePath);
-        rememberBoardSha(devicePath, localSha);
+        rememberBoardSha(devicePath, localSha, localSize(filePath));
         hooks.onUploaded?.(devicePath);
         hooks.onSentWithRun?.(devicePath);
       } catch (err: any) {

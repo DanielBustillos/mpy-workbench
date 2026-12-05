@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
-import { stateOf, childrenOf, folderState, buildBoardWalkCode, parseBoardWalk, summarize, planOnConnect, LocalEntry, BoardEntry } from "../fileStatus";
+import { stateOf, childrenOf, folderState, buildBoardWalkCode, parseBoardWalk, summarize, planOnConnect, needsBoardHash, LocalEntry, BoardEntry } from "../fileStatus";
 
 const L = (sha: string, size = 3, ignored = false): LocalEntry => ({ isDir: false, size, sha, ignored });
 const B = (sha: string | undefined, size = 3): BoardEntry => ({ isDir: false, size, sha });
@@ -22,6 +22,43 @@ test("state of a file on each side", () => {
   // Same size and no board hash (firmware without hashlib): can't tell
   assert.equal(stateOf(L("a"), B(undefined), true), "unknown");
   assert.equal(stateOf(L("a", 3), B(undefined, 4), true), "differs");
+});
+
+test("which side changed since the last sync", () => {
+  const last: [string, number] = ["s", 3];
+  assert.equal(stateOf(L("a", 5), B("s", 3), true, last), "modified");
+  assert.equal(stateOf(L("s", 3), B("b", 5), true, last), "boardChanged");
+  assert.equal(stateOf(L("a", 5), B("b", 7), true, last), "bothChanged");
+  // Board not hashed: its size tells whether it moved since the last sync
+  assert.equal(stateOf(L("a", 5), B(undefined, 3), true, last), "modified");
+  assert.equal(stateOf(L("s", 3), B(undefined, 9), true, last), "boardChanged");
+  assert.equal(stateOf(L("a", 5), B(undefined, 9), true, last), "bothChanged");
+  // Same size as the last sync and not hashed: taken as unchanged
+  assert.equal(stateOf(L("s", 3), B(undefined, 3), true, last), "synced");
+  assert.equal(stateOf(L("a", 3), B(undefined, 3), true, last), "modified");
+  // Deleted on one side since the last sync
+  assert.equal(stateOf(L("s"), undefined, true, last), "deletedOnBoard");
+  assert.equal(stateOf(undefined, B("s"), true, last), "deletedHere");
+  // No size in the record (older entries): only a hash can tell
+  assert.equal(stateOf(L("a", 3), B(undefined, 3), true, ["s", -1]), "unknown");
+  assert.equal(stateOf(L("a", 5), B("s", 3), true, ["s", -1]), "modified");
+});
+
+test("the board is only read when the size cannot tell", () => {
+  const last: [string, number] = ["s", 3];
+  assert.equal(needsBoardHash(L("a", 5), B(undefined, 3), last), false, "different sizes differ");
+  assert.equal(needsBoardHash(L("a", 3), B(undefined, 3), last), false, "still the last synced size");
+  assert.equal(needsBoardHash(L("a", 4), B(undefined, 4), last), true);
+  assert.equal(needsBoardHash(L("a", 3), B(undefined, 3)), true, "no record");
+  assert.equal(needsBoardHash(L("a", 3), B(undefined, 3), ["s", -1]), true);
+  assert.equal(needsBoardHash(undefined, B(undefined, 3), last), false);
+});
+
+test("summary: board changes are only reported, deletions on the board are offered", () => {
+  const local = new Map<string, LocalEntry>([["a.py", L("a", 5)], ["b.py", L("s", 3)], ["c.py", L("s", 3)]]);
+  const board = new Map<string, BoardEntry>([["a.py", B("s", 3)], ["b.py", B("x", 9)]]);
+  const s = summarize(local, board, () => ["s", 3]);
+  assert.deepEqual(s, { modified: ["a.py"], localOnly: ["c.py"], differs: ["b.py"] });
 });
 
 test("folders show the most urgent state below them", () => {

@@ -8,8 +8,8 @@ import * as fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 import * as mp from "./mpremote";
 import { createIgnoreMatcher, IgnoreMatcher } from "./sync";
-import { getSyncRoot, rememberedBoardSha, toDevicePath, toLocalRelative } from "./mpremoteCommands";
-import { BoardEntry, FileState, LocalEntry, STATE_LABELS, SyncSummary, TreeEntry, childrenOf, summarize } from "./fileStatus";
+import { getSyncRoot, rememberedBoardSha, rememberedBoardSize, toDevicePath, toLocalRelative } from "./mpremoteCommands";
+import { BoardEntry, FileState, LastSynced, LocalEntry, STATE_LABELS, SyncSummary, TreeEntry, childrenOf, needsBoardHash, summarize } from "./fileStatus";
 import { log } from "./logger";
 
 /** What the commands that act on a file of this computer need from a row. */
@@ -333,8 +333,10 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
             const rel = toLocalRelative(p, rootPath);
             if (rel) board.set(rel, e);
           }
-          // Hash the files that are on both sides (the others need no comparison)
-          const both = [...board].filter(([rel, e]) => !e.isDir && this.local.get(rel) && !this.local.get(rel)!.ignored).map(([rel]) => rel);
+          // Hash only the files whose state depends on it: on both sides with the same size,
+          // and not still the size they had at the last sync (opening a file on the board's
+          // flash costs ~25 ms)
+          const both = [...board].filter(([rel, e]) => needsBoardHash(this.local.get(rel), e, this.uploadedSha(toDevicePath(rel, rootPath)))).map(([rel]) => rel);
           if (both.length > 0) {
             const hashes = await mp.boardHashes(both.map(rel => toDevicePath(rel, rootPath)));
             for (const rel of both) {
@@ -428,8 +430,14 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
     return rel || (devicePath === boardRoot() ? "" : undefined);
   }
 
-  private uploadedSha(devicePath: string): string | undefined {
-    return rememberedBoardSha(devicePath);
+  private uploadedSha(devicePath: string): LastSynced {
+    const sha = rememberedBoardSha(devicePath);
+    return sha ? [sha, rememberedBoardSize(devicePath) ?? -1] : undefined;
+  }
+
+  /** Redraws the marks (the shared record changed). */
+  refreshMarks(): void {
+    this.fire();
   }
 
   private setMessage(message: string | undefined): void {
@@ -452,9 +460,13 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
 
 const COLORS: Partial<Record<FileState, string>> = {
   modified: "gitDecoration.modifiedResourceForeground",
+  boardChanged: "gitDecoration.stageModifiedResourceForeground",
+  bothChanged: "gitDecoration.conflictingResourceForeground",
   localOnly: "gitDecoration.untrackedResourceForeground",
+  deletedOnBoard: "gitDecoration.untrackedResourceForeground",
   differs: "gitDecoration.conflictingResourceForeground",
   boardOnly: "gitDecoration.ignoredResourceForeground",
+  deletedHere: "gitDecoration.deletedResourceForeground",
   ignored: "gitDecoration.ignoredResourceForeground",
 };
 
