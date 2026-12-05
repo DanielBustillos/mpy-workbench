@@ -8,7 +8,7 @@ this computer is /lib/util.py on the board.
 import difflib
 import os
 
-from . import sync
+from . import follow, sync
 from .board import Board, BoardError, list_ports, pick_port
 from .linkclient import LinkBoard, find_link
 
@@ -16,9 +16,11 @@ SKIP_DIRS = {".git", ".hg", ".svn", "__pycache__", "node_modules", ".venv", "ven
 SKIP_FILES = {".DS_Store"}
 
 
-def open_board(port):
+def open_board(port, why="the board was needed for another command"):
     """The board on `port`: through VS Code's shared link when the MPY Workbench
-    extension holds the port, else by opening the port directly."""
+    extension holds the port, else by opening the port directly. A follower writing a
+    running program's output to the log gives the port up first."""
+    follow.stop(port, why)
     info = find_link(port)
     return LinkBoard(port, info) if info else Board(port)
 
@@ -49,17 +51,18 @@ def device_path_for(local, device_path=None):
     return "/" + (project_relative(local) or os.path.basename(local))
 
 
-def _status_line(r, timeout):
+def _status_line(r, timeout, live=None):
     if r["still_running"]:
-        return "Still running after %g s (left running; use stop to end it, read_output to see more)." % timeout
+        return "Still running after %g s (left running; %s)." % (
+            timeout, live or "read_output shows what it prints next, stop ends it")
     if r["stopped"]:
         return "Stopped with Ctrl-C after %g s." % timeout
     return "Finished with an error." if r["error"] else "Finished."
 
 
-def _format_run(r, timeout, header=""):
+def _format_run(r, timeout, header="", live=None):
     parts = [header] if header else []
-    parts.append(_status_line(r, timeout))
+    parts.append(_status_line(r, timeout, live))
     parts.append("--- output ---\n" + (r["output"] if r["output"].strip() else "(no output)"))
     if r["error"].strip():
         parts.append("--- error ---\n" + r["error"].rstrip())
@@ -94,12 +97,37 @@ def tool_run_file(path, port=None, timeout=10.0, stop_at_timeout=False, device_p
     dev = device_path_for(local, device_path)
     trace = project_relative(local) or os.path.basename(local)
     port = pick_port(port)
+    live = None
     with open_board(port) as b:
         b.stop()
         state = b.put(local, dev)
         r = b.run(run_file_code(dev, trace), timeout=timeout, stop_at_timeout=stop_at_timeout)
+        if r["still_running"]:
+            live = _keep_following(b, port, dev, r)
     header = "Ran %s on the board (%s, %s)." % (dev, port, "uploaded first" if state == "uploaded" else "board copy was already up to date")
-    return _format_run(r, timeout, header), r
+    return _format_run(r, timeout, header, live), r
+
+
+def _keep_following(b, port, dev, r):
+    """Keeps the output of a program left running visible live; returns how to see it."""
+    if isinstance(b, LinkBoard):
+        return ("its output shows live in VS Code's MPY Board terminal; read_output shows what it prints next, "
+                "stop ends it")
+    import time
+
+    try:
+        log = follow.start(port, project_dir(), "%s on %s, started %s" % (dev, port, time.strftime("%H:%M:%S")),
+                           r["output"] + ("" if not r["output"] or r["output"].endswith("\n") else "\n"))
+    except OSError as e:
+        return "read_output shows what it prints next, stop ends it (live log not written: %s)" % e
+    ended = follow.hand_over(b.t.serial, port, log)
+    if ended:  # it ended right after the timeout: report it like a run that finished
+        r.update(output=r["output"] + ended[0], error=ended[1], still_running=False, finished=True)
+        return None
+    shown = follow.display_path(log, project_dir())
+    return ("its output keeps going live to %s; the user can watch it with: %s ; read_output returns what is "
+            "new, stop ends it. Don't open the port with mpremote or a serial monitor: that stops the live log"
+            % (shown, follow.watch_command(log)))
 
 
 def tool_run_code(code, port=None, timeout=10.0, stop_at_timeout=True):
@@ -111,7 +139,7 @@ def tool_run_code(code, port=None, timeout=10.0, stop_at_timeout=True):
 
 def tool_stop(port=None):
     port = pick_port(port)
-    with open_board(port) as b:
+    with open_board(port, "the program was stopped (Ctrl-C)") as b:
         b.stop()
     return "Stopped whatever was running on %s; the board is at the REPL." % port
 
@@ -125,6 +153,12 @@ def tool_soft_reset(port=None):
 
 def tool_read_output(port=None, seconds=3.0):
     port = pick_port(port)
+    got = follow.read_new(port, seconds)
+    if got is not None:
+        text, log, still = got
+        where = follow.display_path(log, project_dir())
+        state = ("still running; the user can watch it live with: %s" % follow.watch_command(log)) if still else "no longer followed"
+        return "--- new output in %s (%s) ---\n%s" % (where, state, text if text.strip() else "(nothing new)")
     with open_board(port) as b:
         text = b.watch(seconds)
     return "--- output during %g s ---\n%s" % (seconds, text if text.strip() else "(nothing printed)")
@@ -250,6 +284,16 @@ def tool_sync(port=None, delete=False, dry_run=False):
     return "Synced the project to %s:\n%s%s" % (port, "\n".join(lines), kept)
 
 
+def _is_board_project(project):
+    """.mpyignore, or a .mpy-workbench folder with more than the live output log in it."""
+    if os.path.isfile(os.path.join(project, ".mpyignore")):
+        return True
+    try:
+        return bool(set(os.listdir(os.path.join(project, ".mpy-workbench"))) - {follow.LOG_NAME, ".gitignore"})
+    except OSError:
+        return False
+
+
 def hook_upload(event):
     """PostToolUse hook: uploads the file Claude just wrote, when the project is a
     MicroPython project and one board is plugged in. Returns a note for Claude, or None
@@ -260,7 +304,7 @@ def hook_upload(event):
     if not path:
         return None
     project = project_dir()
-    marked = os.path.isdir(os.path.join(project, ".mpy-workbench")) or os.path.isfile(os.path.join(project, ".mpyignore"))
+    marked = _is_board_project(project)
     if not marked and os.environ.get("MPYWB_AUTO_UPLOAD") != "1":
         return None  # not a MicroPython project: never touch a board
     local = local_path(path)

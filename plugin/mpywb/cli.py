@@ -5,6 +5,7 @@
   mpywb run main.py [--timeout 10]  upload if changed, run, print output/traceback
   mpywb exec "print(1+1)"           run a few lines on the board
   mpywb output [--seconds 3]        what a running program prints, without stopping it
+  mpywb follow                      watch a running program's output live (Ctrl-C quits, it keeps running)
   mpywb stop | reset                Ctrl-C | soft reset
   mpywb put lib/                    upload changed files (checked by SHA-256)
   mpywb ls [/lib] | cat /boot.py    look at the board's files
@@ -38,6 +39,9 @@ def main(argv=None):
     p.add_argument("--timeout", type=float, default=10)
     p = sub.add_parser("output")
     p.add_argument("--seconds", type=float, default=3)
+    p = sub.add_parser("follow")
+    p.add_argument("--log", help=argparse.SUPPRESS)  # set when the MCP server starts a background follower
+    p.add_argument("--parent", type=int, help=argparse.SUPPRESS)
     sub.add_parser("stop")
     sub.add_parser("reset")
     p = sub.add_parser("put")
@@ -66,6 +70,10 @@ def main(argv=None):
     from . import tools
     from .board import BoardError
 
+    if a.cmd == "follow" and a.log:
+        from . import follow
+        return follow.run_daemon(a.port, a.log, a.parent or 0)
+
     try:
         rc = 0
         if a.cmd == "ports":
@@ -80,6 +88,10 @@ def main(argv=None):
             rc = 1 if r["error"].strip() and not r["stopped"] else 0
         elif a.cmd == "output":
             text = tools.tool_read_output(a.port, a.seconds)
+        elif a.cmd == "follow":
+            from . import follow
+            from .board import pick_port
+            return follow.follow_here(pick_port(a.port), tools.project_dir())
         elif a.cmd == "stop":
             text = tools.tool_stop(a.port)
         elif a.cmd == "reset":
