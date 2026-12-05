@@ -122,7 +122,23 @@ h1,h2,h3{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-heig
 .side li{padding:7px 10px;border-radius:7px;color:var(--a-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side li a{display:block;white-space:normal;color:inherit;text-decoration:none;overflow:hidden;text-overflow:ellipsis;margin:-7px -10px;padding:7px 10px;border-radius:7px}
 .side li a:hover{background:#e9ecef;color:var(--a-ink)}
-.side li span{display:block;overflow:hidden;text-overflow:ellipsis}
+.side li a[aria-current="true"]{background:#e4e7eb;color:var(--a-ink);font-weight:500}
+.cl{margin:0;padding-left:1.25em;max-width:68ch;display:grid;gap:7px}
+.cl code{background:var(--a-chip);font-size:.86em;padding:.08em .32em;border-radius:4px}
+.cl b{font-weight:600}
+.cl.tools{list-style:none;padding:0;gap:5px}
+.cl.tools li{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:10px}
+.cl.tools code{justify-self:start}
+@media (max-width:520px){.cl.tools li{grid-template-columns:minmax(0,1fr);gap:0}}
+.transcript[hidden]{display:none}
+@media (max-width:759px){
+  .app-body{grid-template-rows:auto minmax(0,1fr)}
+  .side{display:block;padding:8px 10px;border-right:0;border-bottom:1px solid var(--a-line)}
+  .side .newbtn,.side h3,.side li small{display:none}
+  .side ul{display:flex;gap:6px;overflow-x:auto}
+  .side li{flex:none;padding:0}
+  .side li a{margin:0;white-space:nowrap;padding:6px 10px;border:1px solid var(--a-line)}
+}
 .side li.cur{background:#e4e7eb;color:var(--a-ink);font-weight:500}
 .side li small{display:block;font-size:11.5px;color:var(--a-ink-2);font-weight:400}
 .main{min-width:0;min-height:0;display:flex;flex-direction:column}
@@ -422,14 +438,14 @@ footer :focus-visible{outline-color:#f0d897}
               <div class="newbtn" aria-hidden="true"><b>+</b> New session</div>
               <h3>Today</h3>
               <ul>
-                <li class="cur"><span>ESP32 temperature over MQTT<small>esp32-sensor</small></span></li>
-                <li><a href="#why">What changes when Claude can reach the board<small>mpy-workbench</small></a></li>
-                <li><a href="#tools">Twelve tools, one per pin<small>mpy-workbench</small></a></li>
+                <li><a href="#top" data-s="mqtt" aria-current="true">ESP32 temperature over MQTT<small>esp32-sensor</small></a></li>
+                <li><a href="#why" data-s="why">What changes when Claude can reach the board<small>esp32-sensor</small></a></li>
+                <li><a href="#tools" data-s="tools">Twelve tools, one per pin<small>esp32-sensor</small></a></li>
               </ul>
             </nav>
             <div class="main">
               <div class="crumbs" aria-hidden="true"><span class="path">~/projects/esp32-sensor</span><span class="branch">main</span></div>
-              <div class="scroll" id="scroll"><div class="transcript">
+              <div class="scroll" id="scroll"><div class="transcript" data-s="mqtt">
                 <p class="u step">Make my ESP32 read its temperature and publish it every minute.</p>
 
                 <details class="tool step" open>
@@ -513,7 +529,50 @@ published 32 C -&gt; esp32/temp</pre></div>
                 <p class="c step">It's running: one reading a minute on <code>esp32/temp</code>. The code is in <code>main.py</code>, so it starts again after a reset.</p>
 
                 <div class="status" id="status" aria-hidden="true"><span class="spin"></span><span>Working…</span></div>
-              </div></div>
+              </div>
+              <div class="transcript" data-s="why" hidden>
+                <p class="u step">What changes if you can reach my board directly?</p>
+                <p class="c step">Mostly, I stop guessing. First, what's plugged in:</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">board_info</span><span class="targ">{}</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">MicroPython 1.24.1 on Generic ESP32S3 module with ESP32S3</pre></div></div>
+                </details>
+                <p class="c step">An ESP32-S3. With the board tools, this is what's different:</p>
+                <ul class="cl step">
+                  <li><b>Tracebacks come back to me.</b> <code>run_file</code> returns the output and the traceback with the project file and line, and marks the result as an error. You don't paste anything.</li>
+                  <li><b>I check before I guess.</b> <code>board_info</code> gives chip, version, RAM and flash; <code>run_code</code> tries one line, like <code>machine.I2C(0).scan()</code>.</li>
+                  <li><b>No upload step.</b> <code>run_file</code> uploads only if the board's copy differs. With the Claude Code plugin, every file I edit goes to the board when it's saved.</li>
+                  <li><b>Programs that never end.</b> I can leave one running, read it later with <code>read_output</code> and end it with <code>stop</code>.</li>
+                  <li><b>Quick.</b> Each tool call answers in under 1.5&nbsp;s on an ESP32-S3.</li>
+                </ul>
+                <ul class="cl step">
+                  <li><b>Your files are left alone.</b> <code>sync</code> keeps files that exist only on the board unless you ask me to delete them.</li>
+                  <li><b>No VS Code needed.</b> Only Python; mpremote installs itself on first use.</li>
+                  <li><b>A skill for the loop.</b> The plugin teaches me to run, read and fix. It doesn't teach MicroPython APIs: that's my own knowledge plus what the board tells me.</li>
+                </ul>
+              </div>
+              <div class="transcript" data-s="tools" hidden>
+                <p class="u step">Which tools do you have for the board?</p>
+                <p class="c step">Twelve, from the mpy-workbench server. I pick them myself; you just describe the job.</p>
+                <ul class="cl tools step" aria-label="Running code">
+                  <li><code>run_file</code><span>Upload if changed, run as <code>__main__</code>. A timeout can leave it running.</span></li>
+                  <li><code>run_code</code><span>Run a few lines, like the REPL.</span></li>
+                  <li><code>read_output</code><span>Read what a running program prints.</span></li>
+                  <li><code>stop</code><span>Ctrl-C the running program.</span></li>
+                  <li><code>soft_reset</code><span>Clear memory and modules.</span></li>
+                  <li><code>board_info</code><span>Version, chip, free RAM and flash.</span></li>
+                </ul>
+                <ul class="cl tools step" aria-label="Files and ports">
+                  <li><code>upload</code><span>Files or folders, checked by SHA-256.</span></li>
+                  <li><code>diff</code><span>Project vs board, or a line diff of one file.</span></li>
+                  <li><code>sync</code><span>Make the board match the project; <code>dry_run</code> shows the plan first.</span></li>
+                  <li><code>list_files</code><span>Browse the board's filesystem.</span></li>
+                  <li><code>read_file</code><span>Read a file from the board.</span></li>
+                  <li><code>list_ports</code><span>Find the board on USB.</span></li>
+                </ul>
+                <p class="c step">Want me to start with <code>board_info</code> to see what's plugged in?</p>
+              </div>
+              </div>
               <div class="composer" aria-hidden="true">
                 <div class="ph">Reply…</div>
                 <div class="row"><span class="pill">+</span><span class="pill">Auto-accept edits</span><span class="send"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
@@ -794,20 +853,26 @@ mpywb sync --dry-run</code></pre></div>
   function sel(i,focus){btns.forEach(function(b,j){var on=i===j;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;panels[j].hidden=!on});if(focus)btns[i].focus()}
   sel(0,false);
 
-  /* ---- hero session playback ---- */
-  var app=d.getElementById('session'), steps=[].slice.call(app.querySelectorAll('.step')),
+  /* ---- hero session playback (three sessions) ---- */
+  var app=d.getElementById('session'), sc=d.getElementById('scroll'),
       status=d.getElementById('status'), replay=d.getElementById('replay'),
-      reduce=window.matchMedia('(prefers-reduced-motion: reduce)'), timers=[];
-  var sc=d.getElementById('scroll');
+      path=app.querySelector('.crumbs .path'),
+      trs=[].slice.call(app.querySelectorAll('.transcript')),
+      links=[].slice.call(app.querySelectorAll('.side a[data-s]')),
+      paths={mqtt:'~/projects/esp32-sensor',why:'~/projects/esp32-sensor',tools:'~/projects/esp32-sensor'},
+      reduce=window.matchMedia('(prefers-reduced-motion: reduce)'), timers=[], cur=trs[0];
+  function stepsOf(tr){return [].slice.call(tr.querySelectorAll('.step'))}
   function follow(){sc.scrollTo({top:sc.scrollHeight,behavior:'smooth'})}
   function clear(){timers.forEach(clearTimeout);timers=[]}
-  function showAll(){clear();app.classList.remove('play');steps.forEach(function(s){s.classList.add('in')});status.classList.remove('on');replay.disabled=false}
+  function showAll(){clear();app.classList.remove('play');stepsOf(cur).forEach(function(s){s.classList.add('in')});status.classList.remove('on');replay.disabled=false}
   function play(){
     clear();
     if(reduce.matches){showAll();return}
+    var steps=stepsOf(cur);
     replay.disabled=true;
     app.classList.add('play');
     steps.forEach(function(s){s.classList.remove('in')});
+    cur.appendChild(status);
     sc.scrollTop=0;
     var t=300;
     steps.forEach(function(s,i){
@@ -817,10 +882,20 @@ mpywb sync --dry-run</code></pre></div>
         t+= s.classList.contains('live') ? 1300 : 750;
       }
       timers.push(setTimeout(function(){status.classList.remove('on');s.classList.add('in');follow()},t));
-      t+= i===0 ? 700 : (s.classList.contains('c') ? 1500 : 500);
+      t+= i===0 ? 700 : (s.classList.contains('c') ? 1300 : (s.classList.contains('cl') ? 1800 : 500));
     });
-    timers.push(setTimeout(function(){replay.disabled=false;steps[0].parentNode.appendChild(status)},t));
+    timers.push(setTimeout(function(){replay.disabled=false;cur.appendChild(status)},t));
   }
+  function open(name){
+    var tr=trs.filter(function(x){return x.getAttribute('data-s')===name})[0];
+    if(!tr)return;
+    clear();status.classList.remove('on');
+    trs.forEach(function(x){x.hidden=x!==tr});
+    links.forEach(function(a){if(a.getAttribute('data-s')===name)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current')});
+    if(path&&paths[name])path.textContent=paths[name];
+    cur=tr;play();
+  }
+  links.forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();open(a.getAttribute('data-s'))})});
   replay.addEventListener('click',play);
   reduce.addEventListener&&reduce.addEventListener('change',function(){if(reduce.matches)showAll()});
   if(reduce.matches||!('IntersectionObserver' in window)){showAll()}
