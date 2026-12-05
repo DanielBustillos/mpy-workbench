@@ -636,30 +636,30 @@ logging to /log.csv</pre></div></div>
     <div class="label" aria-hidden="true"><b>01</b>Today</div>
     <div>
       <h2 id="today-h">How it's usually done today</h2>
-      <p class="intro">Most MicroPython work goes through one of three tools. They all work, but none of them lets Claude reach the board, so you stay in the middle: copying code over, running it and pasting back what went wrong.</p>
+      <p class="intro">Three common tools. None lets Claude reach the board, so you copy code over and paste errors back.</p>
       <div class="ways">
         <div class="way">
           <h3>mpremote in a terminal</h3>
-          <p>MicroPython's official command-line tool. One command per step:</p>
+          <p>One command per step:</p>
           <div class="cmd"><div class="hd"><span>Terminal</span></div><pre><code>mpremote cp main.py :main.py
 mpremote run main.py
 mpremote mip install umqtt.simple</code></pre></div>
-          <p class="miss">You remember which files changed, and paste the traceback into the chat when it fails.</p>
+          <p class="miss">You track changed files and paste tracebacks.</p>
         </div>
         <div class="way">
           <h3>Thonny</h3>
-          <p>The beginner IDE. Open a file, press <b>Run</b> (F5) and read the Shell below. Save to the board with <b>File → Save copy → MicroPython device</b>.</p>
-          <p class="miss">One file at a time, and no AI: you copy Claude's code into Thonny and its errors back into Claude.</p>
+          <p>Press <b>Run</b> (F5), read the Shell.</p>
+          <p class="miss">No AI: you copy code in and errors out.</p>
         </div>
         <div class="way">
           <h3>VS Code extensions</h3>
-          <p>MicroPico and similar extensions add <b>Upload project</b>, <b>Run current file</b> and a REPL to VS Code.</p>
-          <p class="miss">The AI in your editor can write the code, but it still can't run it on the board or see its output.</p>
+          <p>MicroPico and others: upload, run, REPL.</p>
+          <p class="miss">The AI writes code but can't run it on the board.</p>
         </div>
       </div>
       <div class="now">
         <h3>With MPY Workbench</h3>
-        <p>You no longer copy code to the board or paste tracebacks into a chat: Claude uploads what changed, runs it, reads the error and fixes it. When you'd rather write the code yourself, the VS Code extension gives you Thonny's Run (F5), Stop, REPL and file view. No account, no sign-in, no monthly limit: the tools are free and run on your computer. You only need Claude (or another app that supports MCP).</p>
+        <p>Claude uploads, runs, reads the error and fixes it. Free, no account, no limit.</p>
       </div>
     </div>
   </div>
@@ -671,7 +671,7 @@ mpremote mip install umqtt.simple</code></pre></div>
     <div class="label" aria-hidden="true"><b>02</b>VS Code</div>
     <div>
       <h2 id="vsc-h">For the code you write yourself</h2>
-      <p class="intro">The VS Code extension keeps your project a normal folder. Save a file and it's on the board, with the running program restarted in about 0.5&nbsp;s. Run file, Stop, a REPL that keeps the program's variables, and a Files view that marks each file ✓ same, ↑ not uploaded, ≠ different or ↓ only on the board. <strong>Install MicroPython…</strong> reads an ESP32's chip, backs up its files and writes the build that fits.</p>
+      <p class="intro">Save a file and it's on the board, with the program restarted. Run file, Stop, a REPL, a Files view that shows what's out of date, and <strong>Install MicroPython…</strong>.</p>
       <div class="cta"><a class="btn primary" href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench"><svg aria-hidden="true" focusable="false" width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M23.15 2.587 18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z"/></svg>Get the VS Code extension</a></div>
 
       <div class="shots">
