@@ -221,8 +221,9 @@ def _keep_following(b, port, dev, r):
         r.update(output=r["output"] + ended[0], error=ended[1], still_running=False, finished=True)
         return None
     shown = follow.display_path(log, project_dir())
-    return ("its output keeps going live to %s; the user can watch it with: %s ; read_output returns what is "
-            "new, stop ends it. Don't open the port with mpremote or a serial monitor: that stops the live log"
+    return ("its output keeps going live to %s; show it to the user by running this in a terminal they can see "
+            "(if you have a tool for that), else give them the command: %s ; read_output returns what is new, stop "
+            "ends it. Don't open the port with mpremote or a serial monitor: that stops the live log"
             % (shown, follow.watch_command(log)))
 
 

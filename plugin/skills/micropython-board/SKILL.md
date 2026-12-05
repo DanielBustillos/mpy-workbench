@@ -23,9 +23,16 @@ project as usual; the board mirrors the project: `lib/util.py` here is `/lib/uti
 
 `run_file` returns when the program ends or at its timeout. A program left running keeps writing
 what it prints, live, to `.mpy-workbench/output.log` in the project; the result of `run_file`
-gives the exact command to watch it. When the user wants to see the output as it happens (a sensor
-simulation, a long test), give them that command, `tail -f .mpy-workbench/output.log`, to run in a
-terminal (or open it in one if you can), and keep using `read_output` yourself.
+gives the exact command to watch it.
+
+Whenever `run_file` leaves a program running, show its output to the user live without being asked:
+- If you have a tool that runs a command in a terminal the user can see (for example the Terminal
+  panel of the Claude desktop app), run the watch command from the `run_file` result there right away
+  and say where to look. Reuse the same terminal tab for later runs instead of opening a new one.
+- Otherwise give the user the command (`tail -f .mpy-workbench/output.log`) to run in a terminal.
+- Running it with your own shell tool doesn't count: the user doesn't see that output.
+
+Keep using `read_output` yourself to read what the program printed.
 
 Never run `mpremote`, `screen` or a serial monitor on the port yourself to show output: only one
 program can hold the port, so it fights with these tools and ends the live log.
