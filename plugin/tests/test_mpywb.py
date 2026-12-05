@@ -303,6 +303,8 @@ class SharedLinkTest(unittest.TestCase):
                 self.assertIsNotNone(info)
                 with tools.open_board("/dev/fake0") as b:  # closing releases the port lock (Windows can't delete it open)
                     self.assertIsInstance(b, linkclient.LinkBoard)
+                from mpywb import portlock
+                self.assertNotIn("/dev/fake0", portlock._held, "leaving the with block releases the lock")
                 text, r = tools.tool_run_code("print('hello')", port="/dev/fake0")
                 self.assertEqual(r["output"], "hello\n")
                 self.assertIn("Finished.", text)

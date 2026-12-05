@@ -117,7 +117,7 @@ class LinkBoard:
         return self
 
     def __exit__(self, *exc):
-        pass
+        self.close()  # tools.open_board hooks close() to release the port lock
 
     def close(self):
         pass
