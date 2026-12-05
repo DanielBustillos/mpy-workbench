@@ -438,7 +438,7 @@ footer :focus-visible{outline-color:#f0d897}
               <h3>Today</h3>
               <ul>
                 <li><a href="#top" data-s="mqtt" aria-current="true">ESP32 temperature over MQTT<small>esp32-sensor</small></a></li>
-                <li><a href="#top" data-s="why">What changes when Claude can reach the board<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="why">Why let Claude use the board?<small>esp32-sensor</small></a></li>
                 <li><a href="#top" data-s="tools">Twelve tools, one per pin<small>esp32-sensor</small></a></li>
               </ul>
             </nav>
@@ -530,24 +530,13 @@ published 32 C -&gt; esp32/temp</pre></div>
                 <div class="status" id="status" aria-hidden="true"><span class="spin"></span><span>Working…</span></div>
               </div>
               <div class="transcript" data-s="why" hidden>
-                <p class="u step">What changes if you can reach my board directly?</p>
-                <p class="c step">Mostly, I stop guessing. First, what's plugged in:</p>
-                <details class="tool step" open>
-                  <summary><span class="tname">board_info</span><span class="targ">{}</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
-                  <div class="io"><div><b>Out</b><pre class="out">MicroPython 1.24.1 on Generic ESP32S3 module with ESP32S3</pre></div></div>
-                </details>
-                <p class="c step">An ESP32-S3. With the board tools, this is what's different:</p>
+                <p class="u step">Why would I let you use my board?</p>
+                <p class="c step">So I can try things instead of guessing.</p>
                 <ul class="cl step">
-                  <li><b>Tracebacks come back to me.</b> <code>run_file</code> returns the output and the traceback with the project file and line, and marks the result as an error. You don't paste anything.</li>
-                  <li><b>I check before I guess.</b> <code>board_info</code> gives chip, version, RAM and flash; <code>run_code</code> tries one line, like <code>machine.I2C(0).scan()</code>.</li>
-                  <li><b>No upload step.</b> <code>run_file</code> uploads only if the board's copy differs. With the Claude Code plugin, every file I edit goes to the board when it's saved.</li>
-                  <li><b>Programs that never end.</b> I can leave one running, read it later with <code>read_output</code> and end it with <code>stop</code>.</li>
-                  <li><b>Quick.</b> Each tool call answers in under 1.5&nbsp;s on an ESP32-S3.</li>
-                </ul>
-                <ul class="cl step">
-                  <li><b>Your files are left alone.</b> <code>sync</code> keeps files that exist only on the board unless you ask me to delete them.</li>
-                  <li><b>No VS Code needed.</b> Only Python; mpremote installs itself on first use.</li>
-                  <li><b>A skill for the loop.</b> The plugin teaches me to run, read and fix. It doesn't teach MicroPython APIs: that's my own knowledge plus what the board tells me.</li>
+                  <li>I see the errors myself. You don't copy and paste tracebacks.</li>
+                  <li>I check your board before writing code: which chip, which version, what's wired.</li>
+                  <li>I upload and run the code. You just say what you want.</li>
+                  <li>Files on your board stay unless you ask me to delete them.</li>
                 </ul>
               </div>
               <div class="transcript" data-s="tools" hidden>
