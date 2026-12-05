@@ -30,6 +30,18 @@ class CodegenTest(unittest.TestCase):
             self.assertIn("name __main__", r.stdout)
             self.assertIn('File "src/prog.py", line 3', r.stderr)
 
+    def test_run_file_code_forgets_project_modules_imported_before(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "prog.py")
+            with open(f, "w") as fh:
+                fh.write("import sys\nprint(sorted(k for k in sys.modules if k.startswith('fake_')))\n")
+            setup = ("import sys, types\n"
+                     "for _n, _f in (('fake_rel', 'lib2/x.py'), ('fake_abs', '/lib/s.py'), ('fake_keep', '/lib/other.py')):\n"
+                     " _m = types.ModuleType(_n); _m.__file__ = _f; sys.modules[_n] = _m\n")
+            code = setup + codegen.run_file_code(f, "prog.py", ["/lib2/x.py", "/lib/s.py"])
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), "['fake_keep']", r.stderr)
+
     @unittest.skipIf(os.name == "nt", "board paths are POSIX; a Windows temp dir can't stand in for the board root")
     def test_make_dirs_code(self):
         with tempfile.TemporaryDirectory() as d:
@@ -289,7 +301,10 @@ class SharedLinkTest(unittest.TestCase):
                     json.dump({"port": "/dev/fake0", "pid": os.getpid(), "tcp_port": srv.getsockname()[1], "token": "t0k"}, fh)
                 info = linkclient.find_link("/dev/fake0")
                 self.assertIsNotNone(info)
-                self.assertIsInstance(tools.open_board("/dev/fake0"), linkclient.LinkBoard)
+                with tools.open_board("/dev/fake0") as b:  # closing releases the port lock (Windows can't delete it open)
+                    self.assertIsInstance(b, linkclient.LinkBoard)
+                from mpywb import portlock
+                self.assertNotIn("/dev/fake0", portlock._held, "leaving the with block releases the lock")
                 text, r = tools.tool_run_code("print('hello')", port="/dev/fake0")
                 self.assertEqual(r["output"], "hello\n")
                 self.assertIn("Finished.", text)
@@ -445,7 +460,13 @@ class LiveOutputTest(unittest.TestCase):
             def stop(self):
                 pass
 
-            def put(self, local, dev):
+            def walk(self, root):
+                return {}, set()
+
+            def hashes(self, paths):
+                return {}
+
+            def put(self, local, dev, board_sha=False):
                 return "unchanged"
 
             def run(self, code, timeout, stop_at_timeout):
@@ -530,6 +551,307 @@ class LiveOutputTest(unittest.TestCase):
         text = _read(log)
         self.assertTrue(text.startswith("=== sim.py on test ===\nfirst line\ntick 1\n"), text)
         self.assertTrue(text.endswith("bye\n--- program ended ---\n"), text)
+
+
+class _MemBoard:
+    """A board whose files live in a dict, for the tools that upload."""
+
+    def __init__(self, files=None):
+        import hashlib
+
+        self._sha = lambda data: hashlib.sha256(data).hexdigest()
+        self.files = dict(files or {})
+        self.written = []
+        self.ran = []
+        self.closed = 0
+        self.t = type("T", (), {"serial": _FakeSerial([])})()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        self.closed += 1
+
+    def stop(self):
+        pass
+
+    def walk(self, root):
+        return {p: len(d) for p, d in self.files.items()}, set()
+
+    def hashes(self, paths):
+        return {p: (self._sha(self.files[p]) if p in self.files else None) for p in paths}
+
+    def put(self, local, dev, board_sha=False):
+        with open(local, "rb") as f:
+            data = f.read()
+        if self.files.get(dev) == data:
+            return "unchanged"
+        self.files[dev] = data
+        self.written.append(dev)
+        return "uploaded"
+
+    def run(self, code, timeout, stop_at_timeout):
+        self.ran.append(code)
+        return {"output": "ok\n", "error": "", "finished": True, "still_running": False, "stopped": False}
+
+
+class RunFileUploadsAndChecksTest(unittest.TestCase):
+    """run_file brings every changed project file over, after a syntax check."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.join(self.tmp.name, "home")
+        self.project = os.path.join(self.tmp.name, "proj")
+        os.makedirs(self.home)
+        os.makedirs(os.path.join(self.project, "lib", "sim"))
+        self.env = _Env(HOME=self.home, USERPROFILE=self.home, CLAUDE_PROJECT_DIR=self.project, MPYWB_USE_LINK="0",
+                        MPYWB_SYNTAX_CHECK="1")
+        self.env.__enter__()
+        self.write("app.py", "from lib import sensores\nprint(sensores.leer())\n")
+        self.write("lib/sensores.py", "def leer():\n    return 2\n")
+        self.write("lib/sim/uart.py", "x = 1\n")
+        self.board = _MemBoard({
+            "/app.py": b"from lib import sensores\nprint(sensores.leer())\n",
+            "/lib/sensores.py": b"def leer():\n    return 1\n",  # stale
+            "/lib/sim/uart.py": b"x = 1\n",
+            "/viejo.py": b"# only on the board\n",
+        })
+        self.real_board = tools.Board
+        tools.Board = lambda port, *a, **k: self.board
+
+    def tearDown(self):
+        tools.Board = self.real_board
+        self.env.__exit__()
+        self.tmp.cleanup()
+
+    def write(self, rel, text):
+        # newline="": the same bytes on every OS (text mode would write \r\n on Windows,
+        # which really differs from the board copies below, so run_file would rightly upload them)
+        with open(os.path.join(self.project, rel), "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+
+    def test_a_changed_imported_module_is_uploaded_before_running(self):
+        text, r = tools.tool_run_file("app.py", "/dev/fake9", 1)
+        self.assertEqual(self.board.written, ["/lib/sensores.py"])
+        self.assertEqual(self.board.files["/lib/sensores.py"], b"def leer():\n    return 2\n")
+        self.assertIn("uploaded first: /lib/sensores.py", text)
+        self.assertIn("/viejo.py", self.board.files, "run_file never deletes")
+        self.assertEqual(len(self.board.ran), 1)
+        self.assertIn("'/lib/sensores.py'", self.board.ran[0], "modules imported by an earlier run are forgotten")
+        self.assertEqual(self.board.closed, 1)
+
+    def test_new_files_are_uploaded_and_the_run_file_too(self):
+        self.write("lib/sim/i2c.py", "y = 2\n")
+        self.write("app.py", "print('v2')\n")
+        text, r = tools.tool_run_file("app.py", "/dev/fake9", 1)
+        self.assertEqual(sorted(self.board.written), ["/app.py", "/lib/sensores.py", "/lib/sim/i2c.py"])
+        self.assertIn("/app.py", text)
+
+    def test_nothing_changed_uploads_nothing(self):
+        self.write("lib/sensores.py", "def leer():\n    return 1\n")
+        text, r = tools.tool_run_file("app.py", "/dev/fake9", 1)
+        self.assertEqual(self.board.written, [])
+        self.assertIn("all 3 project files were already up to date", text)
+
+    def test_a_syntax_error_uploads_and_runs_nothing(self):
+        self.write("lib/sim/uart.py", "def leer(:\n    return 1\n")
+        with self.assertRaises(tools.BoardError) as cm:
+            tools.tool_run_file("app.py", "/dev/fake9", 1)
+        msg = str(cm.exception)
+        self.assertIn("lib/sim/uart.py, line 1", msg)
+        self.assertIn("nothing was uploaded", msg)
+        self.assertEqual(self.board.written, [])
+        self.assertEqual(self.board.ran, [])
+        self.assertEqual(self.board.closed, 1)
+
+    def test_upload_and_sync_refuse_a_syntax_error(self):
+        self.write("lib/sim/uart.py", "if True\n    pass\n")
+        with self.assertRaises(tools.BoardError) as cm:
+            tools.tool_upload("lib", "/dev/fake9")
+        self.assertIn("lib/sim/uart.py, line 1", str(cm.exception))
+        with self.assertRaises(tools.BoardError):
+            tools.tool_sync("/dev/fake9")
+        self.assertIn("Syntax errors", tools.tool_sync("/dev/fake9", dry_run=True))
+        self.assertEqual(self.board.written, [])
+
+    def test_the_hook_does_not_upload_a_syntax_error(self):
+        os.makedirs(os.path.join(self.project, ".mpy-workbench"))
+        open(os.path.join(self.project, ".mpy-workbench", ".mpyignore"), "w").close()
+        self.write("lib/sensores.py", "def leer()\n")
+        with _Env(MPYWB_PORT="/dev/fake9"):
+            note = tools.hook_upload({"tool_input": {"file_path": os.path.join(self.project, "lib", "sensores.py")}})
+        self.assertIn("NOT uploaded", note)
+        self.assertIn("lib/sensores.py, line 1", note)
+        self.assertEqual(self.board.written, [])
+
+    def test_the_check_can_be_turned_off(self):
+        self.write("lib/sim/uart.py", "def leer(:\n")
+        with _Env(MPYWB_SYNTAX_CHECK="0"):
+            tools.tool_run_file("app.py", "/dev/fake9", 1)
+        self.assertIn("/lib/sim/uart.py", self.board.written)
+
+
+class SyntaxCheckTest(unittest.TestCase):
+    def check(self, src):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "m.py")
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write(src)
+            with _Env(MPYWB_SYNTAX_CHECK="1"):
+                return tools.check_syntax({"m.py": f})
+
+    def test_micropython_code_passes(self):
+        src = (
+            "import micropython\nfrom micropython import const\n"
+            "_LED = const(2)\n"
+            "@micropython.native\ndef fast(n):\n    return n * 2\n"
+            "@micropython.viper\ndef sum8(buf, n: int) -> int:\n    p = ptr8(buf)\n    s = 0\n"
+            "    for i in range(n):\n        s += p[i]\n    p[0] = 1\n    return s\n"
+            "@micropython.asm_thumb\ndef asm(r0):\n    label(loop)\n    add(r0, r0, 1)\n    b(loop)\n"
+            "import re\nPAT = re.compile('\\d+')\n"  # invalid escape: only a warning in CPython
+            "async def task():\n    await uasyncio.sleep_ms(10)\n"
+            "print(f'{_LED:>4}')\n"
+        )
+        self.assertEqual(self.check(src), ([], []))
+
+    def test_errors_name_file_line_and_point_at_it(self):
+        errors, notes = self.check("x = 1\nprint('a'\ny = 2\n")
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith("m.py, line "), errors[0])
+        self.assertIn("^", errors[0])
+
+    def test_mixed_tabs_are_only_a_warning(self):
+        errors, notes = self.check("if True:\n        a = 1\n\tb = 2\n")
+        self.assertEqual(errors, [])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("m.py, line 3", notes[0])
+
+    def test_other_files_are_not_compiled(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "data.json")
+            with open(f, "w") as fh:
+                fh.write("{not python")
+            self.assertEqual(tools.check_syntax({"data.json": f}), ([], []))
+
+
+class PortErrorTest(unittest.TestCase):
+    def setUp(self):
+        from mpywb import board
+
+        self.board = board
+        self.saved = (board.list_ports, board.port_holders)
+
+    def tearDown(self):
+        self.board.list_ports, self.board.port_holders = self.saved
+
+    def test_a_port_that_does_not_exist_is_not_found(self):
+        self.board.list_ports = lambda: [{"port": "/dev/cu.usbmodem101"}, {"port": "/dev/cu.Bluetooth-Incoming-Port"}]
+        port = "/dev/cu.usbmodem999" if os.name != "nt" else "COM99"
+        msg = self.board._port_error(port, Exception("failed to access " + port))
+        self.assertIn("not found", msg)
+        self.assertIn("/dev/cu.usbmodem101", msg)
+        self.assertNotIn("in use", msg)
+        self.board.list_ports = lambda: []
+        self.assertIn("No serial ports at all", self.board._port_error(port, Exception("failed to access " + port)))
+
+    @unittest.skipIf(os.name == "nt", "lsof is for macOS and Linux")
+    def test_a_busy_port_names_who_holds_it(self):
+        with tempfile.NamedTemporaryFile() as f:  # exists, like a real port
+            self.board.port_holders = lambda port: [(4242, "/usr/bin/python3 /x/bin/mpywb mcp")]
+            msg = self.board._port_error(f.name, Exception("failed to access " + f.name))
+            self.assertIn("in use by MPY Workbench in another Claude Code session (pid 4242", msg)
+            self.board.port_holders = lambda port: [(7, "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/x")]
+            self.assertIn("VS Code (pid 7)", self.board._port_error(f.name, Exception("failed to access")))
+            self.board.port_holders = lambda port: []
+            self.assertIn("in use by another program", self.board._port_error(f.name, Exception("failed to access")))
+
+    @unittest.skipIf(os.name == "nt", "lsof is for macOS and Linux")
+    def test_port_holders_finds_a_real_process(self):
+        import shutil
+        import time
+
+        if not shutil.which("lsof"):
+            self.skipTest("no lsof")
+        with tempfile.NamedTemporaryFile() as f:
+            p = subprocess.Popen([sys.executable, "-c", "import sys,time; f=open(sys.argv[1]); time.sleep(30)", f.name])
+            try:
+                for _ in range(100):
+                    found = self.saved[1](f.name)
+                    if found:
+                        break
+                    time.sleep(0.05)
+                self.assertEqual([pid for pid, _ in found], [p.pid])
+            finally:
+                p.kill()
+                p.wait()
+
+    def test_follower_retries_stay_cheap(self):
+        self.board.port_holders = lambda port: self.fail("no lsof while retrying")
+        self.assertTrue(self.board._port_error("/dev/x", Exception("failed to access /dev/x"), diagnose=False).startswith("Could not open"))
+
+
+class PortLockTest(unittest.TestCase):
+    """Two sessions on one board: the second waits, then says who has it."""
+
+    def setUp(self):
+        from mpywb import portlock
+
+        self.portlock = portlock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = _Env(HOME=self.tmp.name, USERPROFILE=self.tmp.name, MPYWB_USE_LINK="0")
+        self.env.__enter__()
+
+    def tearDown(self):
+        self.env.__exit__()
+        self.tmp.cleanup()
+
+    def _other_session(self, port):
+        code = ("import sys, time; sys.path.insert(0, %r); from mpywb import portlock; portlock.task = 'the run_file tool'; "
+                "portlock.acquire(%r); print('held', flush=True); time.sleep(30)" % (ROOT, port))
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                             env=dict(os.environ))
+        self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
+        self.assertEqual(p.stdout.readline().strip(), "held")
+        return p
+
+    def test_a_second_session_waits_then_names_the_first(self):
+        import time
+
+        p = self._other_session("/dev/fakeL")
+        t0 = time.monotonic()
+        with self.assertRaises(tools.BoardError) as cm:
+            self.portlock.acquire("/dev/fakeL", wait=0.3)
+        self.assertGreaterEqual(time.monotonic() - t0, 0.3)
+        msg = str(cm.exception)
+        self.assertIn("busy", msg)
+        self.assertIn("process %d" % p.pid, msg)
+        self.assertIn("run_file", msg)
+        self.portlock.acquire("/dev/otherL", wait=0)  # other ports are free
+        self.portlock.release("/dev/otherL")
+        p.kill()
+        p.wait()
+        self.portlock.acquire("/dev/fakeL", wait=2)  # the OS freed it with the process
+        self.portlock.release("/dev/fakeL")
+
+    def test_open_board_holds_the_lock_until_closed(self):
+        real = tools.Board
+        tools.Board = lambda port, *a, **k: _MemBoard()
+        try:
+            with tools.open_board("/dev/fakeM") as b:
+                self.assertIn("/dev/fakeM", self.portlock._held)
+                with tools.open_board("/dev/fakeM"):  # same process: no deadlock
+                    pass
+                self.assertIn("/dev/fakeM", self.portlock._held)
+            self.assertNotIn("/dev/fakeM", self.portlock._held)
+            tools.Board = lambda port, *a, **k: (_ for _ in ()).throw(tools.BoardError("nope"))
+            with self.assertRaises(tools.BoardError):
+                tools.open_board("/dev/fakeM")
+            self.assertNotIn("/dev/fakeM", self.portlock._held, "released when opening fails")
+        finally:
+            tools.Board = real
 
 
 if __name__ == "__main__":

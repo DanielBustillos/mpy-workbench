@@ -11,10 +11,11 @@ project as usual; the board mirrors the project: `lib/util.py` here is `/lib/uti
 ## The loop
 
 1. Write or edit the file in the project (for a program meant to start on power-up, that's `main.py`).
-2. `run_file` with its path: it uploads the file if it changed, runs it and returns the output and
-   the traceback. Tracebacks name the project file and line, so fix that line and run again.
-3. Upload helper modules the file imports with `upload` (a folder works too) before running it.
-   `run_file` only uploads the file it runs.
+2. `run_file` with its path: it uploads every project file that changed (the file and the modules it
+   imports; nothing on the board is deleted), runs the file and returns the output and the traceback.
+   Tracebacks name the project file and line, so fix that line and run again.
+3. Changed `.py` files are syntax-checked on this computer first: with a syntax error nothing is
+   uploaded or run, and the error names the file and line. Fix it and run again.
 4. Programs that loop forever (blink, sensors, web servers) keep running after the timeout. Use
    `read_output` to see what they printed since and `stop` before doing something else.
 
@@ -43,9 +44,12 @@ program can hold the port, so it fights with these tools and ends the live log.
 - `run_code` is for quick checks, like the REPL: `import machine; print(machine.freq())`,
   scanning I2C (`machine.I2C(0).scan()`), reading a pin.
 - If a changed module doesn't take effect, `soft_reset` clears what was imported.
-- If the port is busy, another program has it open. VS Code with MPY Workbench 0.4.5 or newer shares
-  the board (the tools work through it); with an older version, ask the user to update it or to run
-  "MPY Workbench: Release Serial Port" there.
+- If the port is busy, the error names the program that has it open (on macOS and Linux). VS Code with
+  MPY Workbench 0.4.5 or newer shares the board (the tools work through it); with an older version, ask
+  the user to update it or to run "MPY Workbench: Release Serial Port" there.
+- Two Claude Code sessions on one board take turns: a command waits up to 20 s for the other session's
+  command to end, then says the board is busy. Don't retry in a loop; tell the user.
+- "Port … not found" means that port doesn't exist; the error lists the ports there are.
 - Several boards plugged in: pass `port` (see `list_ports`).
 - Don't delete or overwrite files on the board the user didn't ask about, and don't replace
   `main.py` or `boot.py` unless that is the task: they run at every power-up.

@@ -9,7 +9,7 @@ import sys
 import traceback
 
 from . import __version__
-from . import tools
+from . import portlock, tools
 from .board import BoardError
 
 PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
@@ -33,8 +33,10 @@ TOOLS = [
     {
         "name": "run_file",
         "description": (
-            "Run a project file on the board as __main__. It is uploaded first if the board copy differs "
-            "(same path on the board as in the project: lib/x.py -> /lib/x.py). Returns the printed output "
+            "Run a project file on the board as __main__. First every project file that differs from the board "
+            "(the file and the modules it imports) is uploaded, compared by SHA-256; nothing is deleted. Same path "
+            "on the board as in the project: lib/x.py -> /lib/x.py. Changed .py files are syntax-checked first: "
+            "with a syntax error nothing is uploaded or run and the error names file and line. Returns the printed output "
             "and the traceback if it failed. Programs that loop forever (blink, sensors, servers) keep running "
             "after the timeout unless stop_at_timeout is true. Their output then goes on live to "
             ".mpy-workbench/output.log in the project: to let the user watch it, give them the tail -f command "
@@ -87,7 +89,7 @@ TOOLS = [
     },
     {
         "name": "upload",
-        "description": "Upload a project file or folder to the board (same path on the board as in the project). Only files whose bytes differ are sent; each one is checked by SHA-256 afterwards.",
+        "description": "Upload a project file or folder to the board (same path on the board as in the project). Only files whose bytes differ are sent; each one is checked by SHA-256 afterwards. .py files are syntax-checked first: with an error nothing is uploaded.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -119,7 +121,7 @@ TOOLS = [
         "description": (
             "Make the board match the project folder: upload every file that differs or is missing (checked by SHA-256; "
             ".mpyignore and .mpy-workbench/.mpyignore are respected). Board-only files are kept unless delete is true. "
-            "Use dry_run first when unsure."
+            "Changed .py files are syntax-checked first: with an error nothing is uploaded. Use dry_run first when unsure."
         ),
         "inputSchema": {"type": "object", "properties": {
             "port": PORT,
@@ -199,6 +201,7 @@ def handle(msg):
         if name not in {t["name"] for t in TOOLS}:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "Unknown tool: %s" % name}}
         stray = io.StringIO()
+        portlock.task = "the %s tool" % name
         try:
             with contextlib.redirect_stdout(stray):  # stdout belongs to the protocol
                 text, is_error = call_tool(name, args), False

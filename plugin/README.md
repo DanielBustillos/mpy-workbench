@@ -29,7 +29,7 @@ your project folder and click **Install**. Then ask Claude, for example, "blink 
 
 | Tool | What it does |
 |---|---|
-| `run_file` | Uploads the file if it changed, runs it, returns output and traceback |
+| `run_file` | Uploads every project file that changed (syntax-checked first), runs the file, returns output and traceback |
 | `run_code` | Runs a few lines, like the REPL |
 | `read_output` / `stop` | Reads what a program that keeps running printed, or stops it |
 | `upload` | Uploads a file or folder; only what changed, checked by SHA-256 |
@@ -50,6 +50,9 @@ up as soon as any command needs the board, the program ends or Claude's session 
 - **Auto-upload:** in a MicroPython project (one with a `.mpy-workbench/` folder or a `.mpyignore` file), every file Claude writes or edits goes to the board right away, and Claude is told. Other projects are never touched. Set `MPYWB_AUTO_UPLOAD=1` to do it in any project, or `0` to turn it off.
 - **Ignore rules:** `.mpyignore` (or `.mpy-workbench/.mpyignore`, the one the VS Code extension uses) lists what stays off the board, one pattern per line: `*.md`, `docs/`, `/secret.py`, `**/test_*`. `.git`, `node_modules`, `__pycache__` and similar are always skipped.
 - **Sync:** `sync` uploads every file that differs; files that are only on the board are kept unless you ask to delete them (`dry_run` shows the plan first).
+- **Before running:** `run_file` first uploads every project file that differs from the board (so a changed module it imports is not left stale), never deleting anything.
+- **Syntax check:** `run_file`, `upload`, `sync` and auto-upload compile changed `.py` files on your computer first; with a syntax error nothing is uploaded and the error names the file and line. `MPYWB_SYNTAX_CHECK=0` turns it off.
+- **Two sessions, one board:** commands from different Claude Code sessions (or the terminal) take turns on a board; one waits up to 20 s (`MPYWB_LOCK_WAIT`) for the other, then says who has it. A busy port names the program holding it (macOS, Linux), and a port that doesn't exist says so and lists the ports there are.
 
 ## From the terminal
 

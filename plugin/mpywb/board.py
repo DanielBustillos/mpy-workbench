@@ -8,6 +8,7 @@ the next operation that needs the REPL stops it with Ctrl-C.
 import contextlib
 import hashlib
 import os
+import re
 import time
 
 from . import deps
@@ -67,16 +68,85 @@ def pick_port(port=None):
     raise BoardError("Several boards are plugged in: %s. Say which port to use." % ", ".join(p["port"] for p in likely))
 
 
-def _port_error(port, e):
+def port_exists(port):
+    """False when `port` is not a serial port on this computer (wrong name, unplugged)."""
+    if os.name != "nt" and port.startswith("/"):
+        return os.path.exists(port)
+    try:
+        return port.lower() in {p["port"].lower() for p in list_ports()}
+    except Exception:
+        return True  # can't tell: don't claim it is missing
+
+
+def port_holders(port):
+    """[(pid, command line)] of the other processes that have `port` open, from lsof
+    (macOS, Linux). Empty when nobody does, or when it can't be found out cheaply."""
+    import subprocess
+
+    if os.name == "nt":
+        return []
+    try:
+        r = subprocess.run(["lsof", "-F", "p", port], capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    out = []
+    for line in r.stdout.splitlines():
+        if line.startswith("p") and line[1:].isdigit() and int(line[1:]) != os.getpid():
+            pid = int(line[1:])
+            try:
+                cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True,
+                                     timeout=3).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                cmd = ""
+            out.append((pid, cmd))
+    return out
+
+
+def describe_holder(pid, cmd):
+    """Who a process holding the port is, in words, with what to do about it."""
+    cmd = " ".join(cmd.replace("\\012", " ").split())  # ps shows newlines in arguments as \012
+    low = cmd.lower()
+    short = cmd if len(cmd) <= 120 else cmd[:117] + "..."
+    if "mpywb" in low and " follow" in low:
+        return "the live-output follower of another MPY Workbench session (pid %d); it gives the port up on the next command" % pid
+    if "mpywb" in low:
+        return ("MPY Workbench in another Claude Code session (pid %d: %s); wait for its command to end" % (pid, short))
+    if "mpremote" in low:
+        return "mpremote (pid %d: %s); end it (Ctrl-C or Ctrl-X in its terminal)" % (pid, short)
+    if re.search(r"code helper|visual studio code|/code\b|electron|cursor|windsurf", low):
+        return ("VS Code (pid %d). If it is MPY Workbench, update the extension to 0.4.5 or newer (it then shares "
+                "the board with this plugin) or run \"MPY Workbench: Release Serial Port\" there" % pid)
+    return "%s (pid %d); close it" % (short or "another program", pid)
+
+
+def _port_error(port, e, diagnose=True):
     text = str(e)
+    if not diagnose:  # retried right away (the follower waiting for the port): keep it cheap
+        return "Could not open %s: %s" % (port, text)
     low = text.lower()
-    if "busy" in low or "lock" in low or "failed to access" in low or "access is denied" in low or "permission" in low and "denied" in low and os.name == "nt":
+    missing = "no such file" in low or "filenotfound" in low or "could not find" in low
+    vague = "failed to access" in low or "could not open port" in low  # mpremote says this for any failure
+    if (missing or vague) and not port_exists(port):
+        try:
+            others = [p["port"] for p in list_ports()]
+        except Exception:
+            others = []
+        return ("Port %s not found: no such serial port on this computer. %s" % (
+            port, ("Ports here: %s (list_ports says which look like boards)." % ", ".join(others)) if others
+            else "No serial ports at all: plug the board in with a data cable (some USB cables only charge)."))
+    busy = vague or "busy" in low or "lock" in low or "access is denied" in low or (
+        "permission" in low and "denied" in low and os.name == "nt")
+    if busy:
+        holders = port_holders(port)
+        if holders:
+            return "The port %s is in use by %s. (%s)" % (port, "; and by ".join(describe_holder(p, c) for p, c in holders), text)
         return ("The port %s is in use by another program. If it is VS Code with MPY Workbench, update the "
                 "extension to 0.4.5 or newer (it then shares the board with this plugin) or run \"MPY Workbench: "
-                "Release Serial Port\" there; otherwise close Thonny, a serial monitor or another mpremote. (%s)" % (port, text))
+                "Release Serial Port\" there; otherwise close Thonny, a serial monitor, mpremote or another Claude "
+                "Code session using the board. (%s)" % (port, text))
     if "permission denied" in low:
         return "No permission to open %s. On Linux, add yourself to the dialout group (then log in again). (%s)" % (port, text)
-    if "no such file" in low or "could not open port" in low or "filenotfound" in low:
+    if missing:
         return "The port %s does not exist (anymore). Is the board plugged in? (%s)" % (port, text)
     return "Could not open %s: %s" % (port, text)
 
@@ -170,7 +240,7 @@ def no_reset_on_open(enabled):
 
 
 class Board:
-    def __init__(self, port):
+    def __init__(self, port, diagnose=True):
         deps.ensure()
         from mpremote.transport_serial import SerialTransport
 
@@ -179,7 +249,7 @@ class Board:
             with no_reset_on_open(keep_lines_low(_port_vid(port))):
                 self.t = SerialTransport(port, baudrate=115200, exclusive=True)
         except Exception as e:  # serial.SerialException, OSError…
-            raise BoardError(_port_error(port, e))
+            raise BoardError(_port_error(port, e, diagnose))
         self.t.serial = _Pushback(self.t.serial)
         self.in_raw = False
         self.leave_running = False

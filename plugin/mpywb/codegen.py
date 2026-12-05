@@ -11,11 +11,23 @@ def py_str(s):
     return repr(str(s))
 
 
-def run_file_code(device_path, trace_name):
+def run_file_code(device_path, trace_name, fresh=()):
     """Runs the board copy of a file as __main__ (like Thonny): not imported, so
     `if __name__ == "__main__":` blocks run and a file named like a built-in module is
-    not shadowed. Compiled under `trace_name` so tracebacks name the project file."""
-    return "\n".join([
+    not shadowed. Compiled under `trace_name` so tracebacks name the project file.
+    fresh: board paths of project modules to forget first if an earlier run imported
+    them, so the program imports the current copies, not the ones in memory."""
+    forget = []
+    if fresh:
+        forget = [
+            "import sys",
+            "_f = %s" % ("{" + ", ".join(py_str(p) for p in sorted(fresh)) + "}"),
+            "for _k in list(sys.modules):",
+            " _p = getattr(sys.modules[_k], '__file__', '') or ''",
+            " if (_p if _p[:1] == '/' else '/' + _p) in _f: del sys.modules[_k]",
+            "del _f",
+        ]
+    return "\n".join(forget + [
         "_s = open(%s).read()" % py_str(device_path),
         "try:",
         " _c = compile(_s, %s, 'exec')" % py_str(trace_name),
