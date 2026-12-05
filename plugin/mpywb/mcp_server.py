@@ -36,7 +36,10 @@ TOOLS = [
             "Run a project file on the board as __main__. It is uploaded first if the board copy differs "
             "(same path on the board as in the project: lib/x.py -> /lib/x.py). Returns the printed output "
             "and the traceback if it failed. Programs that loop forever (blink, sensors, servers) keep running "
-            "after the timeout unless stop_at_timeout is true; then use read_output or stop."
+            "after the timeout unless stop_at_timeout is true. Their output then goes on live to "
+            ".mpy-workbench/output.log in the project: to let the user watch it, give them the tail -f command "
+            "the result names (don't run mpremote or a serial monitor yourself: it fights for the port and stops "
+            "the live log). read_output returns what is new, stop ends the program."
         ),
         "inputSchema": {
             "type": "object",
@@ -63,7 +66,10 @@ TOOLS = [
     },
     {
         "name": "read_output",
-        "description": "Read what a program still running on the board prints, for a few seconds, without stopping it.",
+        "description": (
+            "Read what a program left running by run_file printed since the last read (from the live log "
+            ".mpy-workbench/output.log), or listen on the board for a few seconds, without stopping it."
+        ),
         "inputSchema": {"type": "object", "properties": {"port": PORT, "seconds": {"type": "number", "description": "How long to listen (default 3)."}}},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
@@ -177,7 +183,9 @@ def handle(msg):
             "instructions": (
                 "Tools for a MicroPython board on USB (ESP32, Raspberry Pi Pico and others). Edit files in the "
                 "project as usual; run_file uploads what changed and runs it, returning output and tracebacks. "
-                "The board's port is opened only during each call."
+                "The board's port is opened only during each call. A program left running keeps writing its "
+                "output live to .mpy-workbench/output.log (tail -f it to watch); use read_output and stop "
+                "instead of opening the port with mpremote."
             ),
         }}
     if method == "ping":

@@ -53,7 +53,7 @@
     },
     {
       "name": "read_output",
-      "description": "Read what a program still running on the board prints, for a few seconds, without stopping it."
+      "description": "Read what a program left running printed since the last read (live log .mpy-workbench/output.log), without stopping it."
     },
     {
       "name": "stop",

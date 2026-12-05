@@ -304,5 +304,233 @@ class SharedLinkTest(unittest.TestCase):
                         os.environ[k] = v
 
 
+class _Env:
+    """Sets environment variables for a test and puts the old values back."""
+
+    def __init__(self, **values):
+        self.values = values
+
+    def __enter__(self):
+        self.old = {k: os.environ.get(k) for k in self.values}
+        os.environ.update(self.values)
+
+    def __exit__(self, *exc):
+        for k, v in self.old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+class _FakeSerial:
+    def __init__(self, chunks, fail_at_end=False):
+        self.chunks = list(chunks)
+        self.fail_at_end = fail_at_end
+
+    @property
+    def in_waiting(self):
+        if not self.chunks:
+            if self.fail_at_end:
+                raise OSError("device disconnected")
+            return 0
+        return len(self.chunks[0])
+
+    def read(self, n):
+        return self.chunks.pop(0)
+
+
+class LiveOutputTest(unittest.TestCase):
+    """A program left running keeps writing its output to .mpy-workbench/output.log."""
+
+    def setUp(self):
+        from mpywb import follow
+
+        self.follow = follow
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.join(self.tmp.name, "home")
+        self.project = os.path.join(self.tmp.name, "proj")
+        os.makedirs(self.home)
+        os.makedirs(self.project)
+        self.env = _Env(HOME=self.home, USERPROFILE=self.home, CLAUDE_PROJECT_DIR=self.project, MPYWB_USE_LINK="0")
+        self.env.__enter__()
+
+    def tearDown(self):
+        self.env.__exit__()
+        self.tmp.cleanup()
+
+    def test_log_writer_joins_lines_and_characters_split_across_reads(self):
+        out = []
+        w = self.follow.LogWriter(out.append)
+        for chunk in (b"temp 21.5\r", b"\nhumedad 40 \xc2", b"\xb0C\r\n"):
+            self.assertFalse(w.feed(chunk))
+        self.assertEqual("".join(out), "temp 21.5\nhumedad 40 \u00b0C\n")
+
+    def test_log_writer_shows_the_traceback_and_the_end(self):
+        out = []
+        w = self.follow.LogWriter(out.append)
+        tb = b'Traceback (most recent call last):\r\n  File "<stdin>", line 7, in <module>\r\n  File "main.py", line 3\r\nValueError: boom\r\n'
+        self.assertTrue(w.feed(b"ok\r\n\x04" + tb + b"\x04>"))
+        text = "".join(out)
+        self.assertIn("ok\n--- error ---\n", text)
+        self.assertIn("ValueError: boom", text)
+        self.assertNotIn("<stdin>", text)
+        self.assertTrue(text.endswith("--- program ended ---\n"))
+
+    def test_pump_stops_when_the_program_ends_or_the_board_goes_away(self):
+        out = []
+        self.assertEqual(self.follow.pump(_FakeSerial([b"a\r\n", b"\x04\x04>"]), out.append, idle=0), "ended")
+        self.assertEqual("".join(out), "a\n--- program ended ---\n")
+        self.assertEqual(self.follow.pump(_FakeSerial([b"x"], fail_at_end=True), out.append, idle=0), "gone")
+        self.assertEqual(self.follow.pump(_FakeSerial([]), out.append, keep_going=lambda: False), "asked")
+
+    def _fake_follower(self, port, log):
+        """A process standing in for a follower, registered in the state file."""
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
+        self.follow._procs[p.pid] = p
+        os.makedirs(self.follow.state_dir(), exist_ok=True)
+        with open(self.follow.state_file(port), "w") as f:
+            json.dump({"pid": p.pid, "port": port, "log": log}, f)
+        return p
+
+    def test_any_command_on_the_board_stops_the_follower_first(self):
+        log = self.follow.log_path(self.project)
+        os.makedirs(os.path.dirname(log))
+        open(log, "w").close()
+        p = self._fake_follower("/dev/fake1", log)
+        self.assertIsNotNone(self.follow.running("/dev/fake1"))
+        self.assertIsNone(self.follow.running("/dev/other"))
+        with self.assertRaises(Exception):
+            tools.open_board("/dev/fake1")  # no such port; what matters is what happened before
+        self.assertIsNotNone(p.poll(), "the follower should have been stopped")
+        self.assertFalse(os.path.exists(self.follow.state_file("/dev/fake1")))
+        self.assertIn("stopped following", _read(log))
+        self.assertFalse(self.follow.stop("/dev/fake1"))
+
+    def test_read_output_reads_the_log_instead_of_the_port(self):
+        log = self.follow.log_path(self.project)
+        os.makedirs(os.path.dirname(log))
+        with open(log, "w") as f:
+            f.write("=== header ===\nshown by run_file\n")
+        self.follow._read_from[log] = os.path.getsize(log)
+        self._fake_follower("/dev/fake2", log)
+        with open(log, "a") as f:
+            f.write("sensor 1: 20\nsensor 2: 21\n")
+        text = tools.tool_read_output("/dev/fake2", 0)
+        self.assertIn("sensor 1: 20\nsensor 2: 21", text)
+        self.assertNotIn("shown by run_file", text)
+        self.assertIn(self.follow.watch_command(log), text)
+        self.assertIn("(nothing new)", tools.tool_read_output("/dev/fake2", 0))
+
+    def test_run_file_left_running_starts_the_live_log(self):
+        main = os.path.join(self.project, "sim.py")
+        with open(main, "w") as f:
+            f.write("while True: pass\n")
+        started = []
+
+        class FakeBoard:
+            t = type("T", (), {"serial": _FakeSerial([])})()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                pass
+
+            def stop(self):
+                pass
+
+            def put(self, local, dev):
+                return "unchanged"
+
+            def run(self, code, timeout, stop_at_timeout):
+                return {"output": "sensor 1: 20\n", "error": "", "finished": False, "still_running": True, "stopped": False}
+
+        real_open, real_start = tools.open_board, self.follow.start
+        tools.open_board = lambda port, *a: FakeBoard()
+        self.follow.start = lambda port, project, header, first: started.append((port, project, first)) or self.follow.log_path(project)
+        try:
+            text, r = tools.tool_run_file("sim.py", "/dev/fake3", 1)
+        finally:
+            tools.open_board, self.follow.start = real_open, real_start
+        self.assertEqual(started, [("/dev/fake3", self.project, "sensor 1: 20\n")])
+        self.assertIn(os.path.join(".mpy-workbench", "output.log"), text)
+        self.assertIn(self.follow.watch_command(self.follow.log_path(self.project)), text)
+        self.assertIn("mpremote", text)  # told not to use it
+
+    def test_a_program_ending_during_the_hand_over_is_reported_as_finished(self):
+        log = self.follow.log_path(self.project)
+        os.makedirs(os.path.dirname(log))
+        open(log, "w").close()
+        p = self._fake_follower("/dev/fake4", log)
+        ser = _FakeSerial([b"last\r\n\x04Traceback (most recent call last):\r\nOSError: 5\r\n\x04>"])
+        out, err = self.follow.hand_over(ser, "/dev/fake4", log)
+        self.assertEqual(out, "last\n")
+        self.assertIn("OSError: 5", err)
+        self.assertIsNotNone(p.poll(), "nothing left to follow: the follower is stopped")
+        self.assertEqual(_read(log), "last\n--- error ---\nTraceback (most recent call last):\nOSError: 5\n--- program ended ---\n")
+
+    def test_the_log_alone_does_not_turn_on_auto_upload(self):
+        os.makedirs(os.path.join(self.project, ".mpy-workbench"))
+        for name in ("output.log", ".gitignore"):
+            open(os.path.join(self.project, ".mpy-workbench", name), "w").close()
+        self.assertFalse(tools._is_board_project(self.project))
+        open(os.path.join(self.project, ".mpy-workbench", ".mpyignore"), "w").close()
+        self.assertTrue(tools._is_board_project(self.project))
+
+    def test_tool_descriptions_point_to_the_live_log(self):
+        d = {t["name"]: t["description"] for t in TOOLS}
+        self.assertIn("output.log", d["run_file"])
+        self.assertIn("mpremote", d["run_file"])
+        self.assertIn("output.log", d["read_output"])
+        r = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        self.assertIn("output.log", r["result"]["instructions"])
+
+    @unittest.skipIf(os.name == "nt", "uses a pseudo-terminal as the board's serial port")
+    def test_follower_process_end_to_end(self):
+        """The real background process, on a pseudo-terminal standing in for the board."""
+        import pty
+        import time
+        from mpywb import deps
+
+        try:
+            deps.ensure(log=lambda m: None)
+            import mpremote.transport_serial  # noqa: F401
+        except Exception as e:
+            self.skipTest("mpremote not available: %s" % e)
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        port = os.ttyname(slave)
+        log = self.follow.start(port, self.project, "sim.py on test", "first line\n")
+        self.assertEqual(log, self.follow.log_path(self.project))
+        self.assertTrue(os.path.isfile(os.path.join(self.project, ".mpy-workbench", ".gitignore")))
+
+        def wait_for(cond, what, secs=20):
+            end = time.monotonic() + secs
+            while time.monotonic() < end:
+                if cond():
+                    return
+                time.sleep(0.05)
+            self.fail("timed out waiting for %s; log:\n%s" % (what, _read(log)))
+
+        self.assertIsNotNone(self.follow.running(port))
+        wait_for(lambda: (self.follow.running(port) or {}).get("listening"), "the follower to open the port")
+        os.write(master, b"tick 1\r\ntick 2\r\n")
+        wait_for(lambda: "tick 2\n" in _read(log), "the output")
+        got = self.follow.read_new(port, 0)
+        self.assertEqual(got[0], "tick 1\ntick 2\n")
+        os.write(master, b"bye\r\n\x04\x04>")
+        wait_for(lambda: self.follow.running(port) is None, "the follower to end")
+        text = _read(log)
+        self.assertTrue(text.startswith("=== sim.py on test ===\nfirst line\ntick 1\n"), text)
+        self.assertTrue(text.endswith("bye\n--- program ended ---\n"), text)
+
+
 if __name__ == "__main__":
     unittest.main()

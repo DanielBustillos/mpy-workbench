@@ -31,7 +31,7 @@ your project folder and click **Install**. Then ask Claude, for example, "blink 
 |---|---|
 | `run_file` | Uploads the file if it changed, runs it, returns output and traceback |
 | `run_code` | Runs a few lines, like the REPL |
-| `read_output` / `stop` | Watches or stops a program that keeps running |
+| `read_output` / `stop` | Reads what a program that keeps running printed, or stops it |
 | `upload` | Uploads a file or folder; only what changed, checked by SHA-256 |
 | `sync` / `diff` | Makes the board match the project folder, or shows what differs (with a line diff for one file) |
 | `list_files` / `read_file` | Looks at the board's files |
@@ -39,6 +39,11 @@ your project folder and click **Install**. Then ask Claude, for example, "blink 
 | `soft_reset` | Clears memory and imported modules |
 
 Project files keep their path on the board: `lib/util.py` here is `/lib/util.py` there.
+
+**Live output.** A program that keeps running after `run_file`'s timeout (a blink, a sensor loop, a server)
+goes on writing what it prints to `.mpy-workbench/output.log` in the project, live. Watch it with
+`tail -f .mpy-workbench/output.log` or `mpywb follow`. A background process holds the port for that, and gives it
+up as soon as any command needs the board, the program ends or Claude's session closes.
 
 ## The board follows the project
 
@@ -55,6 +60,7 @@ pip install mpy-workbench   # or run python3 plugin/bin/mpywb without installing
 mpywb run main.py
 mpywb diff               # what differs between the project and the board
 mpywb sync --dry-run     # what sync would upload
+mpywb follow             # watch a running program's output live (Ctrl-C quits)
 mpywb --help
 ```
 

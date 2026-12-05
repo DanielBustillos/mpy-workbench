@@ -16,7 +16,18 @@ project as usual; the board mirrors the project: `lib/util.py` here is `/lib/uti
 3. Upload helper modules the file imports with `upload` (a folder works too) before running it.
    `run_file` only uploads the file it runs.
 4. Programs that loop forever (blink, sensors, web servers) keep running after the timeout. Use
-   `read_output` to see what they print and `stop` before doing something else.
+   `read_output` to see what they printed since and `stop` before doing something else.
+
+## Showing output live
+
+`run_file` returns when the program ends or at its timeout. A program left running keeps writing
+what it prints, live, to `.mpy-workbench/output.log` in the project; the result of `run_file`
+gives the exact command to watch it. When the user wants to see the output as it happens (a sensor
+simulation, a long test), give them that command, `tail -f .mpy-workbench/output.log`, to run in a
+terminal (or open it in one if you can), and keep using `read_output` yourself.
+
+Never run `mpremote`, `screen` or a serial monitor on the port yourself to show output: only one
+program can hold the port, so it fights with these tools and ends the live log.
 
 ## Keeping the board in step
 
@@ -45,5 +56,6 @@ The same actions work from the shell:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/bin/mpywb" run main.py --timeout 10
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/mpywb" follow    # a running program's output, live
 python3 "${CLAUDE_PLUGIN_ROOT}/bin/mpywb" --help
 ```
