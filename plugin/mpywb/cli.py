@@ -164,6 +164,10 @@ def main(argv=None):
     except (BoardError, RuntimeError) as e:
         print("mpywb: %s" % e, file=sys.stderr)
         return 2
+    try:
+        sys.stdout.reconfigure(errors="replace")  # a Windows console code page can't print every character
+    except (AttributeError, ValueError):
+        pass
     print(text)
     return rc
 
@@ -187,7 +191,7 @@ def _hook_upload():
         out = {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}} if note else {}
         if user:
             out["systemMessage"] = user  # shown to the user, so they see the board was updated
-        print(json.dumps(out, ensure_ascii=False))
+        print(json.dumps(out))  # ASCII (\u escapes): a Windows console code page can't print ↑ or 🔌
     return 0
 
 
@@ -203,7 +207,7 @@ def _hook_tool():
     except Exception:
         return 0
     if line:
-        print(json.dumps({"systemMessage": line}, ensure_ascii=False))
+        print(json.dumps({"systemMessage": line}))  # ASCII, as in _hook_upload
     return 0
 
 

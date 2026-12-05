@@ -1248,6 +1248,11 @@ class ToolSummaryTest(unittest.TestCase):
                            input=json.dumps(self.ev("sync", "Synced the project to /dev/x:\nuploaded /a.py")),
                            capture_output=True, text=True)
         self.assertEqual(json.loads(r.stdout), {"systemMessage": "🔌 MPY sync: Synced the project to /dev/x: (1.2 s)"})
+        # A Windows console code page (cp1252) can't encode the emoji: the JSON must still come out
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "bin", "mpywb"), "hook-tool"],
+                           input=json.dumps(self.ev("sync", "Synced")), capture_output=True, text=True,
+                           env=dict(os.environ, PYTHONIOENCODING="cp1252"))
+        self.assertEqual((r.returncode, json.loads(r.stdout)["systemMessage"][:1]), (0, "🔌"))
 
 S3_FLASH_ID = """esptool v5.7.0
 Connected to ESP32-S3 on /dev/cu.usbmodem1101:
