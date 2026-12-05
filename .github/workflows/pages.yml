@@ -2,6 +2,9 @@ name: Website
 
 # Publishes site/ to GitHub Pages: https://danielbustillos.github.io/mpy-workbench/
 # Needs Settings → Pages → Source: GitHub Actions (once).
+#
+# Two jobs, as in GitHub's own Pages template: deploying in the same job right
+# after the upload failed at random (actions/deploy-pages#458).
 
 on:
   push:
@@ -19,16 +22,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
   deploy:
+    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
