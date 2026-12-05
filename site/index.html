@@ -128,6 +128,11 @@ h1,h2,h3{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-heig
 .cl code{background:var(--a-chip);font-size:.86em;padding:.08em .32em;border-radius:4px}
 .cl b{font-weight:600}
 .cl.tools{list-style:none;padding:0;gap:5px}
+.cmp{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.4}
+.cmp th,.cmp td{text-align:left;vertical-align:top;padding:7px 10px 7px 0;border-bottom:1px solid var(--a-line)}
+.cmp thead th{font-size:12px;font-weight:600;color:var(--a-ink-2)}
+.cmp tbody th{font-weight:600;white-space:nowrap}
+.cmp td:nth-child(2){color:var(--a-ink-2)}
 .cl.tools li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px}
 .cl.tools span code{margin-right:4px;font-size:.8em}
 .cl.tools code{justify-self:start}
@@ -400,8 +405,9 @@ footer :focus-visible{outline-color:#f0d897}
             <nav class="side" aria-label="Sessions">
               <ul>
                 <li><a href="#top" data-s="mqtt" aria-current="true">Install MicroPython, publish the temperature</a></li>
-                <li><a href="#top" data-s="why">Why let Claude use my board?</a></li>
-                <li><a href="#top" data-s="tools">What can Claude do on the board?</a></li>
+                <li><a href="#top" data-s="files">What's on my board?</a></li>
+                <li><a href="#top" data-s="log">Log a sensor and plot the data</a></li>
+                <li><a href="#top" data-s="why">Why use this MCP?</a></li>
                 <li><a href="#top" data-s="vsc">Can I keep using VS Code?</a></li>
               </ul>
             </nav>
@@ -513,27 +519,79 @@ published 32 C -&gt; esp32/temp</pre></div>
 
                 <div class="status" id="status" aria-hidden="true"><span class="spin"></span><span>Working…</span></div>
               </div>
-              <div class="transcript" data-s="why" hidden>
-                <p class="u step">Why let you use my board instead of doing it myself?</p>
-                <p class="c step">So I can try things instead of guessing, and you skip the copy and paste.</p>
-                <ul class="cl step">
-                  <li><b>No back-and-forth.</b> Without the tools you copy my code to the board, run it and paste the output or the traceback back here. With them I upload what changed, run it, read the error and fix it.</li>
-                  <li><b>I look before I write.</b> I check the chip, the MicroPython version, the free memory and what's already on the board.</li>
-                  <li><b>Fewer tokens.</b> Each tool answers with only what the board printed, so I don't read long terminal output or retry commands.</li>
-                  <li><b>Nothing lost by surprise.</b> Files on the board stay unless you ask me to delete them. Installing MicroPython erases the board, so I ask first and put your files back afterwards.</li>
-                </ul>
-                <p class="c step">It isn't faster per step: uploading and running take about the same time either way. What you save is your attention.</p>
+              <div class="transcript" data-s="files" hidden>
+                <p class="u step">What's on my board?</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">list_files</span><span class="targ">/</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">boot.py  (139 bytes)
+main.py  (912 bytes)
+secrets.py  (96 bytes)
+lib/</pre></div></div>
+                </details>
+                <details class="tool step" open>
+                  <summary><span class="tname">list_files</span><span class="targ">/lib</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">umqtt/</pre></div></div>
+                </details>
+                <p class="c step">Four things: the stock <code>boot.py</code>, your <code>main.py</code> and <code>secrets.py</code>, and the MQTT library in <code>lib/umqtt</code>. <code>main.py</code> runs at every start, so the board publishes as soon as it has power.</p>
               </div>
-              <div class="transcript" data-s="tools" hidden>
-                <p class="u step">What can you do on the board?</p>
-                <p class="c step">I have 19 tools from MPY Workbench and pick them myself; you just describe the job.</p>
-                <ul class="cl tools step" aria-label="Tools by job">
-                  <li><b>Run code</b><span>Upload what changed and run a file, run a few lines like the REPL, read a program that keeps running, stop it. <code>run_file</code> <code>run_code</code> <code>read_output</code> <code>stop</code></span></li>
-                  <li><b>Files</b><span>Upload, compare the project with the board, make them match, list, read, download and delete files. <code>upload</code> <code>diff</code> <code>sync</code> <code>list_files</code> <code>read_file</code> <code>download_file</code> <code>delete_file</code></span></li>
-                  <li><b>Board</b><span>Find it on USB, see chip and memory, reset it, install libraries with mip, get back a board a program took over. <code>list_ports</code> <code>board_info</code> <code>soft_reset</code> <code>hard_reset</code> <code>install_package</code> <code>rescue_board</code></span></li>
-                  <li><b>MicroPython</b><span>On an ESP32: find the build that fits the chip and install it, keeping your files. On a Pico I give you the BOOTSEL steps. <code>firmware_info</code> <code>install_firmware</code></span></li>
-                </ul>
-                <p class="c step">Want me to start by checking what's plugged in?</p>
+              <div class="transcript" data-s="log" hidden>
+                <p class="u step">Log the DHT22 on GPIO 4 every 10 seconds to a CSV on the board. Later, bring the data here and plot it.</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">run_code</span><span class="targ">dht.DHT22(Pin(4))</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>In</b><pre>import dht, machine
+s = dht.DHT22(machine.Pin(4))
+s.measure()
+print(s.temperature(), s.humidity())</pre></div><div><b>Out</b><pre class="out">23.4 41.2</pre></div></div>
+                </details>
+                <p class="c step">The sensor answers. The logger adds one line every 10&nbsp;s and closes the file each time, so a reset loses at most one reading.</p>
+                <details class="tool step">
+                  <summary><span class="tname">Write</span><span class="targ">main.py &nbsp;+14 lines</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>File</b><pre class="code"><span class="kw">import</span> time, dht, machine
+
+s = dht.<span class="fn">DHT22</span>(machine.<span class="fn">Pin</span>(<span class="nu">4</span>))
+<span class="fn">print</span>(<span class="st">"logging to /log.csv"</span>)
+<span class="kw">while</span> <span class="kw">True</span>:
+    s.<span class="fn">measure</span>()
+    <span class="kw">with</span> <span class="fn">open</span>(<span class="st">"/log.csv"</span>, <span class="st">"a"</span>) <span class="kw">as</span> f:
+        f.<span class="fn">write</span>(<span class="st">"%d,%.1f,%.1f\n"</span> % (time.<span class="fn">time</span>(), s.<span class="fn">temperature</span>(), s.<span class="fn">humidity</span>()))
+    time.<span class="fn">sleep</span>(<span class="nu">10</span>)</pre></div></div>
+                </details>
+                <details class="tool step live" open>
+                  <summary><span class="tname">run_file</span><span class="targ">main.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">Ran /main.py on the board (/dev/cu.usbmodem101, uploaded first: main.py).
+Still running after 10 s (left running; use stop to end it, read_output to see more).
+logging to /log.csv</pre></div></div>
+                </details>
+                <p class="u step">It's been an hour. Bring it here and plot it.</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">stop</span><span class="targ">{}</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">Stopped whatever was running on /dev/cu.usbmodem101; the board is at the REPL.</pre></div></div>
+                </details>
+                <details class="tool step" open>
+                  <summary><span class="tname">download_file</span><span class="targ">/log.csv</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">Downloaded /log.csv from /dev/cu.usbmodem101 to log.csv (9012 bytes, sha256 4b1e9c07d2a3).</pre></div></div>
+                </details>
+                <details class="tool step">
+                  <summary><span class="tname">Bash</span><span class="targ">python plot.py</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">360 readings, saved plot.png</pre></div></div>
+                </details>
+                <p class="c step">360 readings over the hour: 22.6 to 24.1&nbsp;°C, humidity 39 to 44&nbsp;%. The chart is in <code>plot.png</code>. The logger is stopped; run <code>main.py</code> again to keep logging.</p>
+              </div>
+              <div class="transcript" data-s="why" hidden>
+                <p class="u step">Why use this MCP? What changes for you with it?</p>
+                <p class="c step">Without it I can only write code and guess how the board will take it. With it I work on the board myself:</p>
+                <table class="cmp step">
+                  <thead><tr><th scope="col"></th><th scope="col">Without it</th><th scope="col">With MPY Workbench</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">Running code</th><td>You copy it to the board and run it</td><td>I upload what changed and run it</td></tr>
+                    <tr><th scope="row">Errors</th><td>You paste the traceback here</td><td>I read it and fix the code</td></tr>
+                    <tr><th scope="row">The board</th><td>I guess the chip and the version</td><td>I check chip, version, memory and files first</td></tr>
+                    <tr><th scope="row">Tokens</th><td>Long terminal output, retried commands</td><td>Each tool answers with only what the board printed</td></tr>
+                    <tr><th scope="row">MicroPython</th><td>You find and flash the right build</td><td>I pick it, back up your files and install it</td></tr>
+                    <tr><th scope="row">Your files</th><td>Easy to leave an old copy on the board</td><td>Only what changed goes up; nothing is deleted unless you ask</td></tr>
+                  </tbody>
+                </table>
+                <p class="c step">It isn't faster per step: uploading and running take about the same time either way. What you save is your attention.</p>
               </div>
               <div class="transcript" data-s="vsc" hidden>
                 <p class="u step">Can I keep writing code in VS Code?</p>
