@@ -7,7 +7,8 @@
 <p align="center">
   <b>Work on your MicroPython board as if it were a local folder.</b><br>
   Edit in VS Code, press <code>Ctrl+S</code>, and the board already has it, with the running program restarted.<br>
-  ESP32 and other MicroPython boards, powered by the official <code>mpremote</code>.
+  ESP32, Raspberry Pi Pico and other MicroPython boards: Thonny-style Run, REPL and file sync inside VS Code, powered by the official <code>mpremote</code>.<br>
+  And a Claude plugin that lets Claude install MicroPython, run your code and fix it. <a href="https://danielbustillos.github.io/mpy-workbench/">Website</a>
 </p>
 
 <p align="center">
@@ -41,16 +42,16 @@ Your project and the board stay as one folder. You work locally, and the board f
 
 For a guided tour, run **MPY Workbench: Get Started**.
 
-## Also for Claude Code
+## Let Claude do the board work
 
-The same board tools come as a **Claude Code plugin**: Claude writes the code, runs it on the board, reads the output and the traceback, and fixes it. No VS Code needed, only Python.
+The same board tools come as a **Claude plugin**: Claude writes the code, runs it on the board, reads the output and the traceback, and fixes it. It can also install MicroPython on an ESP32. No VS Code needed, only Python. It also works in Cursor, Codex and VS Code Copilot as an MCP server. In Claude Code:
 
 ```
 /plugin marketplace add DanielBustillos/mpy-workbench
 /plugin install mpy-workbench@mpy-workbench
 ```
 
-In Claude Desktop (the chat app) install it in one click with the `.mcpb` file from the [Releases page](https://github.com/DanielBustillos/mpy-workbench/releases). See the [plugin's README](https://github.com/DanielBustillos/mpy-workbench/tree/main/plugin) for what it can do.
+In Claude Desktop (the chat app) install it in one click with [mpy-workbench-0.4.0.mcpb](https://github.com/DanielBustillos/mpy-workbench/releases/download/plugin-v0.4.0/mpy-workbench-0.4.0.mcpb). See the [plugin's README](https://github.com/DanielBustillos/mpy-workbench/tree/main/plugin) for what it can do.
 
 ## Learn more
 

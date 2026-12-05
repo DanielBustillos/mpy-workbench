@@ -1,10 +1,10 @@
-# MPY Workbench for Claude Code
+# MPY Workbench: MicroPython board tools for Claude and any MCP client
 
 <!-- mcp-name: io.github.DanielBustillos/mpy-workbench -->
 
-Let Claude run, upload and debug MicroPython on your board. Plug in an ESP32, a Raspberry Pi Pico or another MicroPython board, and ask: *"make the LED blink every half second"*. Claude writes the code, runs it on the board, reads the output and the traceback, and fixes it.
+Let Claude run, upload and debug MicroPython on your board. Plug in an ESP32, a Raspberry Pi Pico or another MicroPython board, and ask: *"make the LED blink every half second"*. Claude writes the code, runs it on the board, reads the output and the traceback, and fixes it. It also installs MicroPython on an ESP32: it reads the chip, picks the build that fits, keeps a copy of the board's files and puts them back.
 
-No VS Code needed. The only requirement is Python 3.8 or newer: everything else (mpremote) is installed on first use, in a folder of its own.
+Free and open source (MIT): no account, no usage limit. Works in Claude Code, Claude Desktop, Cursor, Codex, VS Code with Copilot, or as the `mpywb` command. No VS Code needed: the only requirement is Python 3.8 or newer; everything else (mpremote, esptool) is installed on first use, in a folder of its own. Website: https://danielbustillos.github.io/mpy-workbench/
 
 ## Install
 
@@ -15,15 +15,28 @@ In Claude Code:
 /plugin install mpy-workbench@mpy-workbench
 ```
 
-Or only the board tools, in one line (needs [uv](https://docs.astral.sh/uv/getting-started/installation/)):
+Or only the 19 board tools, without auto-upload, the status lines or the `/mpy-workbench` commands, in one line (needs [uv](https://docs.astral.sh/uv/getting-started/installation/)):
 
 ```bash
 claude mcp add mpy-workbench -- uvx mpy-workbench mcp
 ```
 
-In **Claude Desktop** (the chat app, not Claude Code): download `mpy-workbench-<version>.mcpb` from the newest
-`plugin-v…` release on the [Releases page](https://github.com/DanielBustillos/mpy-workbench/releases), open it, pick
-your project folder and click **Install**. Then ask Claude, for example, "blink the LED on my ESP32".
+In **Claude Desktop** (the chat app, not Claude Code): download [mpy-workbench-0.4.0.mcpb](https://github.com/DanielBustillos/mpy-workbench/releases/download/plugin-v0.4.0/mpy-workbench-0.4.0.mcpb)
+(newer versions: the releases named *Claude plugin x.y.z* on the [Releases page](https://github.com/DanielBustillos/mpy-workbench/releases?q=plugin-v&expanded=true)),
+open it, pick your project folder and click **Install**. Then ask Claude, for example, "blink the LED on my ESP32".
+
+Cursor, Codex and VS Code Copilot: see [Other MCP clients](#other-mcp-clients-cursor-codex-vs-code-copilot).
+
+## What you can ask
+
+- "Install MicroPython on this ESP32."
+- "Scan the I2C bus and tell me what's connected."
+- "Read the DHT22 on GPIO 4 every 2 seconds and log it to a CSV on the board."
+- "Connect to my Wi-Fi and publish the temperature to MQTT every minute."
+- "Install ssd1306 and show the temperature on the display."
+- "main.py crashes after a few minutes. Find out why and fix it."
+- "My board is stuck in a boot loop. Get it back."
+
 
 ## What Claude can do
 
@@ -41,7 +54,7 @@ your project folder and click **Install**. Then ask Claude, for example, "blink 
 | `delete_file` / `download_file` | Deletes one file or folder on the board, or copies a board file (logs, CSV, binaries) into the project |
 | `rescue_board` | Gets back a board a program took over (a loop that ignores Ctrl-C, a crash or deep-sleep loop) and renames `/main.py` |
 | `firmware_info` | Reads an ESP32's chip with esptool (flash, PSRAM, USB) and says which MicroPython build from micropython.org fits it; works on boards without MicroPython |
-| `install_firmware` | Puts MicroPython on an ESP32 or updates it: without `confirm` only the plan; with it, keeps a copy of the board's files in `.mpy-workbench/backups/`, erases, writes, checks and puts the files back. Pico: not yet |
+| `install_firmware` | Puts MicroPython on an ESP32 or updates it: without `confirm` only the plan; with it, keeps a copy of the board's files in `.mpy-workbench/backups/`, erases, writes, checks and puts the files back. On a Pico it gives the manual steps (hold BOOTSEL, copy the UF2) |
 
 Project files keep their path on the board: `lib/util.py` here is `/lib/util.py` there.
 
@@ -82,15 +95,28 @@ mpywb follow             # watch a running program's output live (Ctrl-C quits)
 mpywb --help
 ```
 
-## Other MCP clients (Cursor, VS Code Copilot, Windsurf…)
+## Other MCP clients (Cursor, Codex, VS Code Copilot)
 
-The board tools are a standard MCP server on stdio:
+The board tools are a standard MCP server on stdio. `CLAUDE_PROJECT_DIR` tells it where your project is (otherwise it
+uses the folder the client starts it in), so `run_file` and `sync` upload the right files.
+
+**Cursor** (`~/.cursor/mcp.json`):
 
 ```json
-{ "mcpServers": { "micropython-board": { "command": "uvx", "args": ["mpy-workbench", "mcp"] } } }
+{ "mcpServers": { "mpy-workbench": { "command": "uvx", "args": ["mpy-workbench", "mcp"], "env": { "CLAUDE_PROJECT_DIR": "${workspaceFolder}" } } } }
 ```
 
-(or `"command": "mpywb", "args": ["mcp"]` after `pip install mpy-workbench`).
+**VS Code with Copilot** (`.vscode/mcp.json`; note the `servers` key):
+
+```json
+{ "servers": { "mpy-workbench": { "command": "uvx", "args": ["mpy-workbench", "mcp"], "env": { "CLAUDE_PROJECT_DIR": "${workspaceFolder}" } } } }
+```
+
+**OpenAI Codex:** run `codex mcp add mpy-workbench -- uvx mpy-workbench mcp` once, then start Codex in your project folder.
+
+**Claude Desktop by hand** (`claude_desktop_config.json`): the same as Cursor, with the absolute path of your project in `CLAUDE_PROJECT_DIR`.
+
+Without uv: `pip install mpy-workbench` and use `"command": "mpywb", "args": ["mcp"]`.
 
 ## With VS Code
 
@@ -100,7 +126,17 @@ The [MPY Workbench extension](https://marketplace.visualstudio.com/items?itemNam
 
 The plugin starts `python3`. If your Python is called `python` or `py`, set `MPYWB_PYTHON` (for example in the `env` section of Claude Code's `settings.json`: `"MPYWB_PYTHON": "python"`).
 
+## Troubleshooting
+
+- **Port busy:** close Thonny or any serial monitor. If VS Code holds it, update the extension to 0.4.5 or newer (it then shares the port), or run **MPY Workbench: Release Serial Port**.
+- **Board not detected:** try another USB cable (many only charge). CH340 and CP210x boards may need the chip's driver on macOS and Windows. On Linux, add yourself to the `dialout` group (`sudo usermod -aG dialout $USER`, then log in again).
+- **Installing MicroPython fails to connect:** hold BOOT, press and release RESET (or plug the board in while holding BOOT), release BOOT and try again.
+- **`python3` not found on Windows:** set `MPYWB_PYTHON` (see [Windows](#windows)).
+
 ## Limits
+
+- Installing MicroPython is automatic on the ESP32 family only; tested on real ESP32-C3 boards. On a Raspberry Pi Pico, hold BOOTSEL while plugging it in and copy the UF2 from micropython.org to the drive that appears.
+- MicroPython over USB only: CircuitPython, WebREPL (Wi-Fi) and Bluetooth aren't supported.
 
 - Boards with a USB-serial chip (CP210x, CH340, FTDI: many ESP32 dev boards) open with DTR and RTS low, so opening the port doesn't reset them. If a board needs the old behaviour, set `MPYWB_RESET_ON_OPEN=1`.
 - Tested with a board on macOS (ESP32-S3). Windows and Linux are covered by the automatic tests, without a board.

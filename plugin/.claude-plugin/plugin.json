@@ -23,7 +23,8 @@
   "network": {
     "hosts": [
       "pypi.org",
-      "files.pythonhosted.org"
+      "files.pythonhosted.org",
+      "micropython.org"
     ]
   },
   "icon": "./.claude-plugin/icon.png",

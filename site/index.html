@@ -9,7 +9,7 @@
 <meta property="og:description" content="Claude uploads the file, runs it on your ESP32 or Pico, reads the traceback and fixes the line. Plus a VS Code extension.">
 <meta property="og:image" content="https://danielbustillos.github.io/mpy-workbench/img/logo.png">
 <meta name="theme-color" content="#111315">
-<link rel="icon" href="img/logo.png">
+<link rel="icon" href="img/logo-128.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
@@ -74,6 +74,7 @@ h1,h2,h3{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-heig
 @media (min-width:980px){.hero-grid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:56px;align-items:end}}
 .hero h1{font-size:clamp(36px,5.6vw,66px);line-height:.98;letter-spacing:-.025em;font-weight:600}
 .hero h1 em{font-style:normal;color:var(--red)}
+.hero .lede{margin-top:20px}
 .lede{font-size:clamp(16px,1.6vw,18px);line-height:1.55;color:var(--ink-2);margin:0;max-width:38em}
 .works{border-top:2px solid var(--ink);font-size:15px}
 .works h2{font:600 12px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);padding:12px 0 6px}
@@ -298,6 +299,10 @@ table.vs{width:100%;border-collapse:collapse;min-width:0;font-size:15.5px}
 .prompts li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;background:var(--card);border:1px solid var(--rule);border-left:4px solid var(--red);border-radius:4px;padding:14px 14px 14px 18px}
 .prompts q{quotes:none;font-size:16.5px}
 .prompts q code{font-size:.85em}
+.switch{margin:40px 0 0;padding:20px 22px;background:var(--paper-2);border-radius:4px}
+.switch h3{margin:0 0 8px}
+.switch p{margin:0;color:var(--ink-2)}
+.panel .btns{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
 
 /* ---------- VS Code ---------- */
 .shots{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;margin:36px 0 0}
@@ -383,9 +388,10 @@ footer :focus-visible{outline-color:#f0d897}
 
 <header class="nav">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="img/logo.png" alt="" width="34" height="34">MPY Workbench</a>
+    <a class="brand" href="#top"><img src="img/logo-128.png" alt="" width="34" height="34">MPY Workbench</a>
     <nav aria-label="Main">
       <ul>
+        <li class="hide-sm"><a href="#ask">Examples</a></li>
         <li class="hide-sm"><a href="#loop">How it works</a></li>
         <li class="hide-sm"><a href="#vscode">VS Code</a></li>
         <li class="hide-sm"><a href="#faq">FAQ</a></li>
@@ -401,6 +407,7 @@ footer :focus-visible{outline-color:#f0d897}
   <div class="wrap hero-grid">
     <div>
       <h1 id="h1">MicroPython development, <em>directly</em> from Claude.</h1>
+      <p class="lede">Plug in an ESP32 or a Raspberry Pi Pico and say what you want. Claude installs MicroPython, uploads your code, runs it, reads the error and fixes it. For the code you write yourself there's a Thonny-style VS Code extension. Free and open source: no account, no usage limit.</p>
     </div>
     <div>
       <p class="works-h">Works with</p>
@@ -411,7 +418,7 @@ footer :focus-visible{outline-color:#f0d897}
       </ul>
       <div class="cta">
         <a class="btn primary" href="#install">Install</a>
-        <a class="btn" href="https://github.com/DanielBustillos/mpy-workbench">Source on GitHub</a>
+        <a class="btn" href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench">Get the VS Code extension</a>
       </div>
     </div>
   </div>
@@ -419,7 +426,7 @@ footer :focus-visible{outline-color:#f0d897}
   <div class="stage">
     <div class="wrap">
       <div class="stage-head">
-        <span><strong>Fig. 1</strong> &nbsp;A Claude Code session with an ESP32-S3 on USB</span>
+        <span><strong>Fig. 1</strong> &nbsp;Mockup of a Claude Code session with an ESP32-S3 on USB, built from the tools' real output</span>
         <button class="replay" type="button" id="replay" aria-controls="session">
           <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.7-4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M1.5 1.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
           Replay session
@@ -445,7 +452,7 @@ footer :focus-visible{outline-color:#f0d897}
               <ul>
                 <li><a href="#top" data-s="why">Why let Claude use the board?<small>esp32-sensor</small></a></li>
                 <li><a href="#top" data-s="fast">What if I do it without this?<small>esp32-sensor</small></a></li>
-                <li><a href="#top" data-s="tools">Nineteen tools, one per pin<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="tools">Which tools does Claude get?<small>esp32-sensor</small></a></li>
               </ul>
             </nav>
             <div class="main">
@@ -637,9 +644,9 @@ lib/</pre></div></div>
                   <summary><span class="tname">run_code</span><span class="targ">os.statvfs('/')</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
                   <div class="io"><div><b>In</b><pre>import os
 s = os.statvfs('/')
-print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out">6080 KB free</pre></div></div>
+print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out">1984 KB free</pre></div></div>
                 </details>
-                <p class="c step">Three things on the board: <code>boot.py</code>, <code>main.py</code> and a <code>lib/</code> folder. <code>boot.py</code> is the stock one; every line is commented out, so it does nothing. There's about 6&nbsp;MB of flash free.</p>
+                <p class="c step">Three things on the board: <code>boot.py</code>, <code>main.py</code> and a <code>lib/</code> folder. <code>boot.py</code> is the stock one; every line is commented out, so it does nothing. There's about 2&nbsp;MB of flash free for your files.</p>
               </div>
               <div class="transcript" data-s="fast" hidden>
                 <p class="u step">How is this different from doing it without the board tools?</p>
@@ -652,7 +659,7 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
                 </ul>
                 <p class="c step">With the board tools I do those steps myself: I upload what changed, run it, read the error and fix it. I can also compare the whole project with the board in one step and remove leftover files if you ask.</p>
                 <p class="c step">It isn't faster per step. Uploading and running take about the same time either way; in a test, a 7-file project took about 4&nbsp;s to upload. What you save is the back-and-forth.</p>
-                <p class="c step">If you already use mpremote in a terminal, it's still better for a few things: watching output live, running without copying (<code>mount</code>) and installing libraries (<code>mip</code>).</p>
+                <p class="c step">If you already use mpremote in a terminal, it's still the better fit for one thing: running code from your computer without copying it to the board (<code>mount</code>).</p>
               </div>
               <div class="transcript" data-s="why" hidden>
                 <p class="u step">Why would I let you use my board?</p>
@@ -661,7 +668,7 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
                   <li>I see the errors myself. You don't copy and paste tracebacks.</li>
                   <li>I check your board before writing code: which chip, which version, what's wired.</li>
                   <li>I upload and run the code. You just say what you want.</li>
-                  <li>Files on your board stay unless you ask me to delete them.</li>
+                  <li>Files on your board stay unless you ask me to delete them. Installing MicroPython erases the board, so I ask first and put your files back afterwards.</li>
                 </ul>
               </div>
               <div class="transcript" data-s="tools" hidden>
@@ -691,8 +698,8 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
                   <li><code>rescue_board</code><span>Get back a board a program took over.</span></li>
                 </ul>
                 <ul class="cl tools step" aria-label="Firmware">
-                  <li><code>firmware_info</code><span>Read an ESP32's chip and find the MicroPython build that fits.</span></li>
-                  <li><code>install_firmware</code><span>Install or update MicroPython; asks first and keeps your files.</span></li>
+                  <li><code>firmware_info</code><span>ESP32: read the chip and find the MicroPython build that fits.</span></li>
+                  <li><code>install_firmware</code><span>ESP32: install or update MicroPython; asks first and keeps your files. On a Pico it gives the BOOTSEL steps.</span></li>
                 </ul>
                 <p class="c step">Want me to start with <code>board_info</code> to see what's plugged in?</p>
               </div>
@@ -709,13 +716,36 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
   </div>
 </section>
 
-<!-- 01 HOW IT WORKS -->
+<!-- 01 TRY ASKING -->
+<section class="sec" id="ask" aria-labelledby="ask-h">
+  <div class="wrap sec-grid">
+    <div class="label" aria-hidden="true"><b>01</b>Try asking</div>
+    <div>
+      <h2 id="ask-h">What you can ask</h2>
+      <p class="intro">Plug in the board, open your project folder and describe the job. Claude picks the tools, and you see each call and what the board answered.</p>
+      <ul class="prompts">
+        <li><q>Install MicroPython on this ESP32.</q><button class="copy" type="button" data-copy-text="Install MicroPython on this ESP32.">Copy</button></li>
+        <li><q>Scan the I2C bus and tell me what&#39;s connected.</q><button class="copy" type="button" data-copy-text="Scan the I2C bus and tell me what&#39;s connected.">Copy</button></li>
+        <li><q>Read the DHT22 on GPIO 4 every 2 seconds and log it to a CSV on the board.</q><button class="copy" type="button" data-copy-text="Read the DHT22 on GPIO 4 every 2 seconds and log it to a CSV on the board.">Copy</button></li>
+        <li><q>Connect to my Wi-Fi and publish the temperature to MQTT every minute.</q><button class="copy" type="button" data-copy-text="Connect to my Wi-Fi and publish the temperature to MQTT every minute.">Copy</button></li>
+        <li><q>main.py crashes after a few minutes. Find out why and fix it.</q><button class="copy" type="button" data-copy-text="main.py crashes after a few minutes. Find out why and fix it.">Copy</button></li>
+        <li><q>My board is stuck in a boot loop. Get it back.</q><button class="copy" type="button" data-copy-text="My board is stuck in a boot loop. Get it back.">Copy</button></li>
+      </ul>
+      <div class="switch">
+        <h3>Coming from Thonny or the Arduino IDE?</h3>
+        <p>You no longer copy code to the board or paste tracebacks into a chat: Claude uploads what changed, runs it, reads the error and fixes it. When you'd rather write the code yourself, the VS Code extension gives you Thonny's Run (F5), Stop, REPL and file view. No account, no sign-in, no monthly limit: the tools are free and run on your computer. You only need Claude (or another app that supports MCP).</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 02 HOW IT WORKS -->
 <section class="sec" id="loop" aria-labelledby="loop-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>01</b>The loop</div>
+    <div class="label" aria-hidden="true"><b>02</b>The loop</div>
     <div>
       <h2 id="loop-h">How MPY Workbench reaches the board</h2>
-      <p class="intro">Claude doesn't talk to the board directly. It calls a tool over MCP; mpywb, the plugin's server, does the serial work and hands back what the board said.</p>
+      <p class="intro">Claude doesn't talk to the board directly. It calls a tool over MCP, the standard way Claude, Cursor and Codex plug into outside tools. mpywb, the plugin's server, does the serial work and hands back what the board said.</p>
 
       <div class="loop" role="group" aria-label="Diagram: request, MCP, USB and back">
         <div class="wires-label" aria-hidden="true"><span>request</span><span>MCP</span><span>USB</span></div>
@@ -756,13 +786,13 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
   </div>
 </section>
 
-<!-- 02 VS CODE -->
+<!-- 03 VS CODE -->
 <section class="sec" id="vscode" aria-labelledby="vsc-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>02</b>VS Code</div>
+    <div class="label" aria-hidden="true"><b>03</b>VS Code</div>
     <div>
       <h2 id="vsc-h">For the code you write yourself</h2>
-      <p class="intro">The VS Code extension keeps your project a normal folder. Save a file and it's on the board, with the running program restarted in about 0.5&nbsp;s. Run file, Stop, a REPL that keeps the program's variables, and a Files view that marks each file ✓ same, ↑ not uploaded, ≠ different or ↓ only on the board.</p>
+      <p class="intro">The VS Code extension keeps your project a normal folder. Save a file and it's on the board, with the running program restarted in about 0.5&nbsp;s. Run file, Stop, a REPL that keeps the program's variables, and a Files view that marks each file ✓ same, ↑ not uploaded, ≠ different or ↓ only on the board. <strong>Install MicroPython…</strong> reads an ESP32's chip, backs up its files and writes the build that fits.</p>
 
       <div class="shots">
         <figure class="shot">
@@ -778,30 +808,31 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
   </div>
 </section>
 
-<!-- 03 INSTALL -->
+<!-- 04 INSTALL -->
 <section class="sec" id="install" aria-labelledby="inst-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>03</b>Install</div>
+    <div class="label" aria-hidden="true"><b>04</b>Install</div>
     <div>
       <h2 id="inst-h">Install</h2>
-      <p class="intro">Free and open source under the MIT license. Pick where you work.</p>
+      <p class="intro">Free and open source under the MIT license. Want Claude to do the board work? Install it in Claude Code or Claude Desktop. Writing the code yourself? Get the VS Code extension. They work together: both can share the board's port.</p>
       <div class="tabs">
         <div class="tablist" role="tablist" aria-label="Where to install"></div>
 
         <div class="panel" id="p-code" data-tab="Claude Code">
           <h3>Claude Code</h3>
-          <p>The full plugin: board tools, the skill and auto-upload. Type these inside Claude Code (the Code tab of the desktop app, or the CLI):</p>
+          <p>The full plugin: the 19 board tools, MicroPython know-how for Claude, and auto-upload of every file Claude edits. Type these inside Claude Code (the Code tab of the desktop app, or the CLI):</p>
           <div class="cmd"><div class="hd"><span>Inside Claude Code</span><button class="copy" type="button">Copy</button></div><pre><code>/plugin marketplace add DanielBustillos/mpy-workbench
 /plugin install mpy-workbench@mpy-workbench</code></pre></div>
-          <p>Only the board tools, in one line in a terminal (needs uv):</p>
+          <p>Or only the board tools, without auto-upload or the <code>/mpy-workbench</code> commands, in one line in a terminal. It needs <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>, a Python package runner (<code>pip install uv</code>):</p>
           <div class="cmd"><div class="hd"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>claude mcp add mpy-workbench -- uvx mpy-workbench mcp</code></pre></div>
         </div>
 
         <div class="panel" id="p-desk" data-tab="Claude Desktop">
           <h3>Claude Desktop</h3>
+          <div class="btns"><a class="btn primary" href="https://github.com/DanielBustillos/mpy-workbench/releases/download/plugin-v0.4.0/mpy-workbench-0.4.0.mcpb">Download for Claude Desktop (.mcpb)</a></div>
           <ol>
-            <li>Download <code>mpy-workbench-&lt;version&gt;.mcpb</code> from the newest <code>plugin-v…</code> release on <a href="https://github.com/DanielBustillos/mpy-workbench/releases">GitHub Releases</a>.</li>
-            <li>Open it, pick your project folder and click Install.</li>
+            <li>Open the downloaded file; Claude Desktop shows an install window.</li>
+            <li>Pick your project folder and click Install.</li>
           </ol>
           <p>Claude Desktop sets up Python and mpremote itself. Or add it by hand to <code>claude_desktop_config.json</code>:</p>
           <div class="cmd"><div class="hd"><span>claude_desktop_config.json</span><button class="copy" type="button">Copy</button></div><pre><code>{"mcpServers": {"mpy-workbench": {"command": "uvx", "args": ["mpy-workbench", "mcp"], "env": {"CLAUDE_PROJECT_DIR": "/path/to/your/project"}}}}</code></pre></div>
@@ -809,16 +840,25 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
 
         <div class="panel" id="p-vsc" data-tab="VS Code">
           <h3>VS Code</h3>
+          <div class="btns"><a class="btn primary" href="vscode:extension/DanielBucam.mpy-workbench">Open in VS Code</a><a class="btn" href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench">Visual Studio Marketplace</a></div>
+          <p>Or from a terminal:</p>
           <div class="cmd"><div class="hd"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>code --install-extension DanielBucam.mpy-workbench</code></pre></div>
-          <p>Or <a href="vscode:extension/DanielBucam.mpy-workbench">open it in VS Code</a>, or get it from the <a href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench">Visual Studio Marketplace</a>. Then run <strong>MPY Workbench: Get Started</strong> from the command palette.</p>
+          <p>Then run <strong>MPY Workbench: Get Started</strong> from the command palette.</p>
           <p class="req">Needs VS Code 1.84+ and Python with mpremote 1.26+. The extension can install mpremote for you.</p>
         </div>
 
-        <div class="panel" id="p-mcp" data-tab="Other MCP clients">
-          <h3>Other MCP clients</h3>
-          <p>It's on <a href="https://pypi.org/project/mpy-workbench/">PyPI</a> and in the official MCP registry as <code>io.github.DanielBustillos/mpy-workbench</code>. For Cursor and other clients:</p>
-          <div class="cmd"><div class="hd"><span>MCP config</span><button class="copy" type="button">Copy</button></div><pre><code>{"mcpServers": {"mpy-workbench": {"command": "uvx", "args": ["mpy-workbench", "mcp"]}}}</code></pre></div>
-          <p>Without uv, run <code>pip install mpy-workbench</code> and use <code>"command": "mpywb", "args": ["mcp"]</code>. VS Code Copilot uses a <code>servers</code> key in <code>.vscode/mcp.json</code> instead of <code>mcpServers</code>.</p>
+        <div class="panel" id="p-mcp" data-tab="Cursor, Codex &amp; others">
+          <h3>Cursor, Codex and other MCP clients</h3>
+          <p>It's on <a href="https://pypi.org/project/mpy-workbench/">PyPI</a> and in the official MCP registry as <code>io.github.DanielBustillos/mpy-workbench</code>. The examples use <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>; without it, run <code>pip install mpy-workbench</code> and use <code>"command": "mpywb", "args": ["mcp"]</code>.</p>
+          <p><strong>Cursor:</strong></p>
+          <div class="btns"><a class="btn primary" href="cursor://anysphere.cursor-deeplink/mcp/install?name=mpy-workbench&amp;config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJtcHktd29ya2JlbmNoIiwibWNwIl0sImVudiI6eyJDTEFVREVfUFJPSkVDVF9ESVIiOiIke3dvcmtzcGFjZUZvbGRlcn0ifX0=">Add to Cursor</a></div>
+          <p>Or add it by hand to <code>~/.cursor/mcp.json</code>:</p>
+          <div class="cmd"><div class="hd"><span>~/.cursor/mcp.json</span><button class="copy" type="button">Copy</button></div><pre><code>{"mcpServers": {"mpy-workbench": {"command": "uvx", "args": ["mpy-workbench", "mcp"], "env": {"CLAUDE_PROJECT_DIR": "${workspaceFolder}"}}}}</code></pre></div>
+          <p><strong>OpenAI Codex:</strong> run this once, then start Codex in your project folder:</p>
+          <div class="cmd"><div class="hd"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>codex mcp add mpy-workbench -- uvx mpy-workbench mcp</code></pre></div>
+          <p><strong>VS Code with Copilot:</strong> in <code>.vscode/mcp.json</code> (note the <code>servers</code> key):</p>
+          <div class="cmd"><div class="hd"><span>.vscode/mcp.json</span><button class="copy" type="button">Copy</button></div><pre><code>{"servers": {"mpy-workbench": {"command": "uvx", "args": ["mpy-workbench", "mcp"], "env": {"CLAUDE_PROJECT_DIR": "${workspaceFolder}"}}}}</code></pre></div>
+          <p class="req"><code>CLAUDE_PROJECT_DIR</code> tells the server where your project is, so it uploads the right files.</p>
         </div>
 
         <div class="panel" id="p-term" data-tab="Terminal">
@@ -835,17 +875,21 @@ mpywb sync --dry-run</code></pre></div>
   </div>
 </section>
 
-<!-- 04 FAQ -->
+<!-- 05 FAQ -->
 <section class="sec" id="faq" aria-labelledby="faq-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>04</b>FAQ</div>
+    <div class="label" aria-hidden="true"><b>05</b>FAQ</div>
     <div>
       <h2 id="faq-h">Questions</h2>
       <div class="faq">
-        <details><summary>Which boards?</summary><div><p>Any board running MicroPython over USB serial: ESP32 (S2, S3, C3…), Raspberry Pi Pico and Pico W, and others. It's tested most on an ESP32-S3. Boards with a CP210x, CH340 or FTDI USB chip are opened without resetting them.</p></div></details>
+        <details><summary>Which boards?</summary><div><p>Any board running MicroPython over USB serial: ESP32 (S2, S3, C3…), Raspberry Pi Pico and Pico W, and others. It's tested most on an ESP32-S3. Boards with a CP210x, CH340 or FTDI USB chip are opened without resetting them. Installing MicroPython is automatic on the ESP32 family (tested on ESP32-C3 boards); on a Pico, Claude walks you through the BOOTSEL steps.</p></div></details>
         <details><summary>Can I use VS Code and Claude at the same time?</summary><div><p>Yes, from extension 0.4.5. The Claude plugin goes through the extension over 127.0.0.1 with a random token, so neither has to let go of the port.</p></div></details>
-        <details><summary>What goes over the internet?</summary><div><p>Nothing about you or your code. The only network use is installing mpremote from PyPI if it's missing. Read the <a href="https://github.com/DanielBustillos/mpy-workbench/blob/main/plugin/PRIVACY.md">privacy policy</a>.</p></div></details>
+        <details><summary>What goes over the internet?</summary><div><p>Nothing about you or your code: no account, no analytics, no telemetry. It only downloads things: mpremote and esptool from PyPI the first time they're needed, MicroPython firmware from micropython.org when you install it, and libraries with mip when you ask for them. Read the <a href="https://github.com/DanielBustillos/mpy-workbench/blob/main/plugin/PRIVACY.md">privacy policy</a>.</p></div></details>
+        <details><summary>Is it free? Do I need an account?</summary><div><p>MPY Workbench is free and open source (MIT), with no account, sign-in or usage limit. You need Claude (or another app that supports MCP servers) for the AI part; the VS Code extension and the <code>mpywb</code> command work without it.</p></div></details>
+        <details><summary>Will installing MicroPython wipe my board?</summary><div><p>Yes, the whole flash. Claude first shows the plan (chip, build, version) and waits for your yes. Your files are copied to <code>.mpy-workbench/backups/&lt;date-time&gt;/</code> in your project and put back on the board afterwards.</p></div></details>
         <details><summary>Can it delete files on my board?</summary><div><p>Only when you ask. <code>sync</code> keeps board-only files; <code>sync --delete</code> removes them, so try <code>--dry-run</code> first.</p></div></details>
+        <details><summary>My board isn't detected</summary><div><p>Try another USB cable: many only charge. Boards with a CH340 or CP210x chip may need its driver on macOS and Windows. On Linux, add yourself to the <code>dialout</code> group. Close Thonny or any serial monitor that has the port open. If the board doesn't answer at all, hold BOOT while you plug it in.</p></div></details>
+        <details><summary>CircuitPython, Wi-Fi or Bluetooth?</summary><div><p>Not yet. It works with MicroPython over a USB cable. CircuitPython, WebREPL (Wi-Fi) and Bluetooth connections aren't supported.</p></div></details>
         <details><summary>Does it work on Windows?</summary><div><p>Yes. If <code>python3</code> doesn't exist, set <code>MPYWB_PYTHON=python</code> for the Claude plugin. The extension finds Python by itself.</p></div></details>
       </div>
     </div>
@@ -857,7 +901,7 @@ mpywb sync --dry-run</code></pre></div>
   <div class="wrap">
     <div class="fgrid">
       <div class="fbrand">
-        <img src="img/logo.png" alt="MPY Workbench logo: a white snake with red spots on a black circuit board" width="64" height="64">
+        <img src="img/logo-128.png" alt="MPY Workbench logo: a white snake with red spots on a black circuit board" width="64" height="64">
         <div><strong>MPY Workbench</strong><p>MicroPython board tools for Claude and VS Code. Free and open source (MIT), by Daniel Bustillos.</p></div>
       </div>
       <nav aria-label="Footer">
