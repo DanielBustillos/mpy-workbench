@@ -2,4 +2,4 @@
 or any MCP client, without VS Code. Only Python is needed: mpremote is installed on
 first use (see deps.py)."""
 
-__version__ = "0.2.3"
+__version__ = "0.3.0"
