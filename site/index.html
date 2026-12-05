@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MPY Workbench: MicroPython development, directly from Claude</title>
-<meta name="description" content="MPY Workbench gives Claude 12 tools for a MicroPython board on USB (ESP32, Raspberry Pi Pico). It uploads the file, runs it, reads the traceback and fixes the line. Plus a VS Code extension. Free and MIT licensed.">
+<meta name="description" content="MPY Workbench gives Claude 19 tools for a MicroPython board on USB (ESP32, Raspberry Pi Pico). It installs MicroPython, uploads the file, runs it, reads the traceback and fixes the line. Plus a VS Code extension. Free and MIT licensed.">
 <meta property="og:title" content="MPY Workbench: MicroPython development, directly from Claude">
 <meta property="og:description" content="Claude uploads the file, runs it on your ESP32 or Pico, reads the traceback and fixes the line. Plus a VS Code extension.">
 <meta property="og:image" content="https://danielbustillos.github.io/mpy-workbench/img/logo.png">
@@ -127,7 +127,7 @@ h1,h2,h3{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-heig
 .cl code{background:var(--a-chip);font-size:.86em;padding:.08em .32em;border-radius:4px}
 .cl b{font-weight:600}
 .cl.tools{list-style:none;padding:0;gap:5px}
-.cl.tools li{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:10px}
+.cl.tools li{display:grid;grid-template-columns:10.5em minmax(0,1fr);gap:10px}
 .cl.tools code{justify-self:start}
 @media (max-width:520px){.cl.tools li{grid-template-columns:minmax(0,1fr);gap:0}}
 .transcript[hidden]{display:none}
@@ -445,7 +445,7 @@ footer :focus-visible{outline-color:#f0d897}
               <ul>
                 <li><a href="#top" data-s="why">Why let Claude use the board?<small>esp32-sensor</small></a></li>
                 <li><a href="#top" data-s="fast">What if I do it without this?<small>esp32-sensor</small></a></li>
-                <li><a href="#top" data-s="tools">Twelve tools, one per pin<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="tools">Nineteen tools, one per pin<small>esp32-sensor</small></a></li>
               </ul>
             </nav>
             <div class="main">
@@ -666,7 +666,7 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
               </div>
               <div class="transcript" data-s="tools" hidden>
                 <p class="u step">Which tools do you have for the board?</p>
-                <p class="c step">Twelve, from the mpy-workbench server. I pick them myself; you just describe the job.</p>
+                <p class="c step">Nineteen, from the mpy-workbench server. I pick them myself; you just describe the job.</p>
                 <ul class="cl tools step" aria-label="Running code">
                   <li><code>run_file</code><span>Upload if changed, run as <code>__main__</code>. A timeout can leave it running.</span></li>
                   <li><code>run_code</code><span>Run a few lines, like the REPL.</span></li>
@@ -682,6 +682,17 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
                   <li><code>list_files</code><span>Browse the board's filesystem.</span></li>
                   <li><code>read_file</code><span>Read a file from the board.</span></li>
                   <li><code>list_ports</code><span>Find the board on USB.</span></li>
+                </ul>
+                <ul class="cl tools step" aria-label="Libraries, files and recovery">
+                  <li><code>install_package</code><span>Install libraries with mip, downloaded on this computer.</span></li>
+                  <li><code>download_file</code><span>Copy a board file (a log, a CSV) into the project.</span></li>
+                  <li><code>delete_file</code><span>Delete a file or folder on the board.</span></li>
+                  <li><code>hard_reset</code><span>Restart the board and show its boot output.</span></li>
+                  <li><code>rescue_board</code><span>Get back a board a program took over.</span></li>
+                </ul>
+                <ul class="cl tools step" aria-label="Firmware">
+                  <li><code>firmware_info</code><span>Read an ESP32's chip and find the MicroPython build that fits.</span></li>
+                  <li><code>install_firmware</code><span>Install or update MicroPython; asks first and keeps your files.</span></li>
                 </ul>
                 <p class="c step">Want me to start with <code>board_info</code> to see what's plugged in?</p>
               </div>
