@@ -416,10 +416,15 @@ footer :focus-visible{outline-color:#f0d897}
           </div>
           <div class="app-body">
             <nav class="side" aria-label="Sessions">
+              <h3>Today</h3>
               <ul>
                 <li><a href="#top" data-s="mqtt" aria-current="true">Install MicroPython, publish the temperature</a></li>
                 <li><a href="#top" data-s="files">What's on my board?</a></li>
+                <li><a href="#top" data-s="sync">Sync my board with my local changes</a></li>
                 <li><a href="#top" data-s="log">Log a sensor and plot the data</a></li>
+              </ul>
+              <h3>About MPY Workbench</h3>
+              <ul>
                 <li><a href="#top" data-s="why">Why use this MCP?</a></li>
                 <li><a href="#top" data-s="vsc">Can I keep using VS Code?</a></li>
               </ul>
@@ -546,6 +551,40 @@ lib/</pre></div></div>
                   <div class="io"><div><b>Out</b><pre class="out">umqtt/</pre></div></div>
                 </details>
                 <p class="c step">Four things: the stock <code>boot.py</code>, your <code>main.py</code> and <code>secrets.py</code>, and the MQTT library in <code>lib/umqtt</code>. <code>main.py</code> runs at every start, so the board publishes as soon as it has power.</p>
+              </div>
+              <div class="transcript" data-s="sync" hidden>
+                <p class="u step">Sync my board with my local changes.</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">diff</span><span class="targ">{}</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">6 same, 2 different, 1 only in the project, 1 only on the board
+≠  main.py  — changed in the project since the last sync; the board copy is out of date
+≠  lib/sensor.py  — changed ON THE BOARD since the last sync; the project copy is out of date
+↑  lib/display.py  — only in the project (new)
+↓  log.csv  — only on the board, never synced from this project</pre></div></div>
+                </details>
+                <p class="c step">Before I sync: <code>lib/sensor.py</code> was edited on the board, so a plain sync would overwrite that change. Here it is:</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">diff</span><span class="targ">lib/sensor.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">Changed ON THE BOARD since the last sync (the project has the last synced copy).
+--- project:lib/sensor.py
++++ board:/lib/sensor.py
+@@ -3 +3 @@
+-i2c = I2C(0, freq=400000)
++i2c = I2C(0, freq=100000)</pre></div></div>
+                </details>
+                <p class="c step">Someone lowered the I2C clock to 100&nbsp;kHz on the board, likely to fix the sensor. I'll keep it: I copy that line into the project, then sync. <code>log.csv</code> is data your program wrote, so it stays on the board.</p>
+                <details class="tool step">
+                  <summary><span class="tname">Edit</span><span class="targ">lib/sensor.py &nbsp;1 line</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>File</b><pre class="code">i2c = <span class="fn">I2C</span>(<span class="nu">0</span>, freq=<span class="nu">100000</span>)</pre></div></div>
+                </details>
+                <details class="tool step" open>
+                  <summary><span class="tname">sync</span><span class="targ">{}</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">Synced the project to /dev/cu.usbmodem101:
+uploaded  /main.py
+uploaded  /lib/display.py
+Only on the board (kept; delete=true removes them): log.csv</pre></div></div>
+                </details>
+                <p class="c step">The board has your new <code>main.py</code> and <code>lib/display.py</code>, the I2C fix is in the project too, and <code>log.csv</code> is still on the board.</p>
               </div>
               <div class="transcript" data-s="log" hidden>
                 <p class="u step">Log the DHT22 on GPIO 4 every 10 seconds to a CSV on the board. Later, bring the data here and plot it.</p>
