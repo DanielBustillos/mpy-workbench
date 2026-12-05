@@ -10,6 +10,7 @@
 <meta property="og:image" content="https://danielbustillos.github.io/mpy-workbench/img/logo.png">
 <meta name="theme-color" content="#11100e">
 <link rel="icon" href="img/logo.png">
+<script>document.documentElement.classList.add("js")</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -79,12 +80,61 @@ h1{font:700 clamp(44px,5.6vw,74px)/.98 var(--cond);letter-spacing:-.015em;margin
 .alt{margin-top:12px;font:13px var(--mono);color:var(--on-pcb-mute)}
 .alt a{color:var(--on-pcb);text-underline-offset:3px;text-decoration-color:#5a5140}
 .alt a:hover{color:var(--gold-hi);text-decoration-color:var(--gold-hi)}
-.board{margin:0;justify-self:center;width:100%;max-width:500px}
-.board svg{display:block;width:100%;height:auto}
-.board figcaption{margin-top:8px;text-align:center;font:12px var(--mono);color:var(--on-pcb-mute)}
-.led{animation:blink 2.4s steps(1,end) infinite}
-.led-b{animation-delay:-1.1s;animation-duration:1.7s}
-@keyframes blink{0%,62%{opacity:1}63%,100%{opacity:.18}}
+/* Claude Code screen */
+.cc-fig{margin:0;width:100%;max-width:560px;justify-self:center}
+.cc{background:#0a0908;border:1px solid #3a3428;border-radius:6px;box-shadow:0 30px 70px -30px #000;font:12.5px/1.6 var(--mono);color:#d8d0bd;overflow:hidden}
+.cc-bar{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid #2b271f;font-size:12px;color:var(--on-pcb-mute)}
+.cc-bar b{color:var(--gold-hi);font-weight:600}
+.cc-replay{margin-left:auto;background:none;border:1px solid #3a3428;border-radius:3px;color:var(--on-pcb-mute);font:inherit;padding:2px 8px;cursor:pointer}
+.cc-replay:hover{color:var(--on-pcb);border-color:#5a5140}
+.cc-body{padding:14px 16px 18px}
+.l{white-space:pre-wrap;overflow-wrap:anywhere}
+.js .l{opacity:0;transform:translateY(3px);transition:opacity .25s,transform .25s}
+.js .l.on{opacity:1;transform:none}
+.l.u{color:var(--on-pcb);background:#1a1713;border-left:2px solid var(--gold-hi);padding:7px 10px;margin-bottom:4px}
+.l.t{margin-top:9px;color:var(--on-pcb)}
+.l.t i,.l.c i{font-style:normal;color:var(--gold-hi);margin-right:2px}
+.l.t.busy i{animation:blink .8s steps(1,end) infinite}
+.l.t span{color:var(--on-pcb-mute)}
+.l.r{color:#9d9483}
+.l.r.e{color:#ff7a6b}
+.l.r em{font-style:normal;color:#a9d5a4}
+.l.c{margin-top:9px;font:14px/1.5 var(--sans);color:var(--on-pcb)}
+.l.c i{color:var(--on-pcb)}
+.l.c code{font:12.5px var(--mono);color:var(--gold-hi)}
+.cc-fig figcaption{margin-top:10px;font:12px/1.5 var(--mono);color:var(--on-pcb-mute)}
+@keyframes blink{0%,55%{opacity:1}56%,100%{opacity:.2}}
+@media (max-width:560px){.cc{font-size:11.5px}.cc-body{padding:12px}}
+
+/* how it works (Claude) */
+.flowfig{margin:40px 0 0}
+.flow{display:grid;grid-template-columns:1fr 58px 1fr 58px 1fr 58px 1fr}
+.fn{border:1.5px solid var(--ink);background:var(--card);border-radius:3px;padding:12px 14px}
+.fn .ft{font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--red)}
+.fn p{margin-top:4px;font-size:14px;line-height:1.45;color:var(--ink2)}
+.fn code{font:12.5px var(--mono);color:var(--ink)}
+.fn.you{border-style:dashed}
+.fn.brd{background:var(--pcb);border-color:var(--gold-hi)}
+.fn.brd .ft{color:var(--gold-hi)}
+.fn.brd p{color:var(--on-pcb2)}
+.fl{position:relative;display:flex;align-items:center;justify-content:center}
+.fl::before{content:"";position:absolute;left:5px;right:6px;top:50%;height:1.5px;background:var(--ink)}
+.fl::after{content:"";position:absolute;right:2px;top:50%;margin-top:-5px;border-style:solid;border-width:5px 0 5px 8px;border-color:transparent transparent transparent var(--ink)}
+.fl span{position:relative;top:-13px;font:500 10.5px var(--mono);color:var(--mute);white-space:nowrap}
+.fback{grid-column:3/8;position:relative;height:40px;margin:0 calc(12.5% - 8px) 22px;border:1.5px dashed var(--gold);border-top:0;border-radius:0 0 8px 8px}
+.fback::before{content:"";position:absolute;left:-6.5px;top:-2px;border-style:solid;border-width:0 5.5px 8px;border-color:transparent transparent var(--gold)}
+.fback span{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);background:var(--paper);padding:0 8px;font:500 11.5px var(--mono);color:var(--gold);white-space:nowrap}
+@media (max-width:820px){
+  .flow{grid-template-columns:minmax(0,1fr)}
+  .fl{height:36px;justify-content:flex-start}
+  .fl::before{left:28px;right:auto;top:4px;bottom:8px;width:1.5px;height:auto}
+  .fl::after{left:24px;right:auto;top:auto;bottom:2px;margin:0;border-width:8px 5px 0;border-color:var(--ink) transparent transparent}
+  .fl span{top:0;left:42px}
+  .fback{grid-column:1;height:auto;margin:14px 0 0;border:1.5px dashed var(--gold);border-radius:4px;padding:10px 12px}
+  .fback::before{display:none}
+  .fback span{position:static;transform:none;background:none;padding:0;white-space:normal}
+  .fback span::before{content:"↺ "}
+}
 /* castellated edge between the board and the paper */
 .edge{height:12px;background:radial-gradient(circle at 12px 100%,var(--gold-hi) 0 5px,transparent 5.6px) 0 0/24px 12px repeat-x,var(--pcb)}
 .edge.top{background:radial-gradient(circle at 12px 0,var(--gold-hi) 0 5px,transparent 5.6px) 0 0/24px 12px repeat-x,var(--pcb)}
@@ -232,7 +282,7 @@ footer a{text-decoration:none}
 footer a:hover{color:var(--gold-hi)}
 
 :focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.led{animation:none}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.l{transition:none}.l.t.busy i{animation:none}}
 </style>
 </head>
 <body>
@@ -267,10 +317,34 @@ footer a:hover{color:var(--gold-hi)}
         <div><dt>License</dt><dd>MIT, free</dd></div>
       </dl>
     </div>
-    <figure class="board">
-      <svg viewBox="0 0 480 400" role="img" aria-labelledby="board-t"><title id="board-t">A MicroPython board. The pins on the left are labeled with what the VS Code extension does (save, run, stop, REPL); the pins on the right with what Claude does through MCP (diff, sync, upload)</title><defs><filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs><rect x="40" y="40" width="400" height="330" rx="16" fill="#0a0908" stroke="#3a3326" stroke-width="2"/><rect x="52" y="52" width="376" height="306" rx="10" fill="none" stroke="#221e17"/><circle cx="66" cy="66" r="9" fill="#d4a95a"/><circle cx="66" cy="66" r="4.5" fill="#11100e"/><circle cx="414" cy="66" r="9" fill="#d4a95a"/><circle cx="414" cy="66" r="4.5" fill="#11100e"/><circle cx="66" cy="344" r="9" fill="#d4a95a"/><circle cx="66" cy="344" r="4.5" fill="#11100e"/><circle cx="414" cy="344" r="9" fill="#d4a95a"/><circle cx="414" cy="344" r="4.5" fill="#11100e"/><rect x="205" y="24" width="70" height="32" rx="9" fill="#8f8c85" stroke="#c9c5bb"/><rect x="216" y="35" width="48" height="10" rx="5" fill="#2b2a27"/><path d="M232 142V56M248 142V56" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><rect x="170" y="158" width="10" height="4" fill="#d4a95a"/><rect x="300" y="158" width="10" height="4" fill="#d4a95a"/><rect x="186" y="140" width="4" height="10" fill="#d4a95a"/><rect x="186" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="172" width="10" height="4" fill="#d4a95a"/><rect x="300" y="172" width="10" height="4" fill="#d4a95a"/><rect x="200" y="140" width="4" height="10" fill="#d4a95a"/><rect x="200" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="186" width="10" height="4" fill="#d4a95a"/><rect x="300" y="186" width="10" height="4" fill="#d4a95a"/><rect x="214" y="140" width="4" height="10" fill="#d4a95a"/><rect x="214" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="200" width="10" height="4" fill="#d4a95a"/><rect x="300" y="200" width="10" height="4" fill="#d4a95a"/><rect x="228" y="140" width="4" height="10" fill="#d4a95a"/><rect x="228" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="214" width="10" height="4" fill="#d4a95a"/><rect x="300" y="214" width="10" height="4" fill="#d4a95a"/><rect x="242" y="140" width="4" height="10" fill="#d4a95a"/><rect x="242" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="228" width="10" height="4" fill="#d4a95a"/><rect x="300" y="228" width="10" height="4" fill="#d4a95a"/><rect x="256" y="140" width="4" height="10" fill="#d4a95a"/><rect x="256" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="242" width="10" height="4" fill="#d4a95a"/><rect x="300" y="242" width="10" height="4" fill="#d4a95a"/><rect x="270" y="140" width="4" height="10" fill="#d4a95a"/><rect x="270" y="270" width="4" height="10" fill="#d4a95a"/><rect x="170" y="256" width="10" height="4" fill="#d4a95a"/><rect x="300" y="256" width="10" height="4" fill="#d4a95a"/><rect x="284" y="140" width="4" height="10" fill="#d4a95a"/><rect x="284" y="270" width="4" height="10" fill="#d4a95a"/><rect x="180" y="150" width="120" height="120" rx="6" fill="#1d1b18" stroke="#3a352b"/><circle cx="193" cy="163" r="3" fill="#4a4438"/><text x="240" y="208" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="17" font-weight="600" fill="#e9e2d2">MPY</text><text x="240" y="228" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="10.5" fill="#8d8574">µPython</text><path d="M170 160H164L108 104H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 174H164L124 134H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 188H164L140 164H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M170 202H164L156 194H108" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 160H316L372 104H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 174H316L356 134H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 188H316L340 164H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><path d="M310 202H316L324 194H372" stroke="#d4a95a" stroke-width="2" opacity=".55" fill="none"/><rect x="92" y="96" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="104" r="3.5" fill="#11100e"/><text x="86" y="108" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">SAVE</text><rect x="92" y="126" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="134" r="3.5" fill="#11100e"/><text x="86" y="138" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">RUN</text><rect x="92" y="156" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="164" r="3.5" fill="#11100e"/><text x="86" y="168" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">STOP</text><rect x="92" y="186" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="100" cy="194" r="3.5" fill="#11100e"/><text x="86" y="198" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">REPL</text><circle cx="100" cy="224" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="224" r="3.5" fill="#11100e"/><text x="86" y="228" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">GND</text><circle cx="100" cy="254" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="254" r="3.5" fill="#11100e"/><text x="86" y="258" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">3V3</text><circle cx="100" cy="284" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="284" r="3.5" fill="#11100e"/><text x="86" y="288" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">TX</text><circle cx="100" cy="314" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="100" cy="314" r="3.5" fill="#11100e"/><text x="86" y="318" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">RX</text><rect x="372" y="96" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="104" r="3.5" fill="#11100e"/><text x="394" y="108" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">MCP</text><rect x="372" y="126" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="134" r="3.5" fill="#11100e"/><text x="394" y="138" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">DIFF</text><rect x="372" y="156" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="164" r="3.5" fill="#11100e"/><text x="394" y="168" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">SYNC</text><rect x="372" y="186" width="16" height="16" rx="2" fill="#d4a95a"/><circle cx="380" cy="194" r="3.5" fill="#11100e"/><text x="394" y="198" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="600" fill="#f1e6cc">UPLD</text><circle cx="380" cy="224" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="224" r="3.5" fill="#11100e"/><text x="394" y="228" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">RST</text><circle cx="380" cy="254" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="254" r="3.5" fill="#11100e"/><text x="394" y="258" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">EN</text><circle cx="380" cy="284" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="284" r="3.5" fill="#11100e"/><text x="394" y="288" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">5V</text><circle cx="380" cy="314" r="8" fill="none" stroke="#d4a95a" stroke-width="3" opacity=".7"/><circle cx="380" cy="314" r="3.5" fill="#11100e"/><text x="394" y="318" text-anchor="start" font-family="IBM Plex Mono,monospace" font-size="11" font-weight="400" fill="#8d8574">IO0</text><text x="100" y="86" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="9.5" font-weight="600" letter-spacing="1.5" fill="#d4a95a">VS CODE</text><text x="380" y="86" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="9.5" font-weight="600" letter-spacing="1.5" fill="#d4a95a">CLAUDE</text><g class="led led-a"><rect x="296" y="72" width="12" height="7" rx="1.5" fill="#e0483a" filter="url(#glow)"/><rect x="296" y="72" width="12" height="7" rx="1.5" fill="#ff6a5a"/></g><g class="led led-b"><rect x="318" y="72" width="12" height="7" rx="1.5" fill="#d4a95a" filter="url(#glow)"/><rect x="318" y="72" width="12" height="7" rx="1.5" fill="#f5cf86"/></g><text x="302" y="94" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="#8d8574">TX</text><text x="324" y="94" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8.5" fill="#8d8574">RX</text><text x="240" y="318" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="11.5" letter-spacing="3" fill="#8d8574">MPY WORKBENCH</text><text x="240" y="336" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="9" letter-spacing="2" fill="#5d574b">MIT · OPEN SOURCE</text></svg>
-
-      <figcaption>Pinout: VS Code on the left, Claude on the right. Both reach the board through one port.</figcaption>
+    <figure class="cc-fig">
+      <div class="cc" aria-label="Example Claude Code session">
+        <div class="cc-bar"><b>claude</b><span>~/sensor-node</span><button class="cc-replay" type="button" aria-label="Replay the session">replay</button></div>
+        <div class="cc-body">
+          <div class="l u">&gt; Make my ESP32 read its temperature and publish it every minute.</div>
+          <div class="l t"><i>●</i> board_info</div>
+          <div class="l r">⎿ MicroPython 1.24.1 on Generic ESP32S3 module with ESP32S3</div>
+          <div class="l t"><i>●</i> run_code <span>print(esp32.raw_temperature())</span></div>
+          <div class="l r e">⎿ AttributeError: 'module' object has no attribute 'raw_temperature'</div>
+          <div class="l c"><i>●</i> That call only exists on the original ESP32. On the S3 the sensor is <code>esp32.mcu_temperature()</code>.</div>
+          <div class="l t"><i>●</i> run_code <span>print(esp32.mcu_temperature())</span></div>
+          <div class="l r">⎿ 32</div>
+          <div class="l t"><i>●</i> list_files <span>/</span></div>
+          <div class="l r">⎿ boot.py  secrets.py</div>
+          <div class="l t"><i>●</i> Write <span>main.py</span></div>
+          <div class="l r">⎿ Wi-Fi and broker from secrets.py, umqtt.simple,
+  publish to esp32/temp, then sleep 60 s</div>
+          <div class="l t"><i>●</i> run_file <span>main.py</span></div>
+          <div class="l r">⎿ Ran /main.py on the board (uploaded first).
+  Still running after 10 s (left running).
+  wifi ok 192.168.1.37
+  <em>published 32 C -&gt; esp32/temp</em></div>
+          <div class="l t"><i>●</i> read_output <span>65 s</span></div>
+          <div class="l r">⎿ <em>published 33 C -&gt; esp32/temp</em></div>
+          <div class="l c"><i>●</i> It's running: one reading a minute on <code>esp32/temp</code>. It's in <code>main.py</code>, so it starts again after a reset.</div>
+        </div>
+      </div>
+      <figcaption>Example in Claude Code. The board's answers are from a real ESP32-S3; the Wi-Fi and MQTT lines are illustrative.</figcaption>
     </figure>
   </div>
   <div class="edge"></div>
@@ -283,6 +357,20 @@ footer a:hover{color:var(--gold-hi)}
     <div>
       <p class="big">Claude runs the code on your board and reads what it prints.</p>
       <p class="intro">A chat window can write MicroPython, but it can't reach your USB port. This plugin gives Claude 12 tools for the board: it uploads the file, runs it, reads the output and the traceback, and edits the line that failed. You describe what the board should do and check the result on your desk.</p>
+
+      <figure class="fig flowfig">
+        <div class="flow">
+          <div class="fn you"><span class="ft">You</span><p>"Read the temperature and publish it every minute."</p></div>
+          <div class="fl"><span>prompt</span></div>
+          <div class="fn"><span class="ft">Claude</span><p>Writes <code>main.py</code> and calls a board tool</p></div>
+          <div class="fl"><span>MCP</span></div>
+          <div class="fn"><span class="ft">mpywb</span><p>Uploads it if the SHA-256 differs and runs it as <code>__main__</code></p></div>
+          <div class="fl"><span>USB</span></div>
+          <div class="fn brd"><span class="ft">Your board</span><p>Runs the code: prints its output, or raises a traceback</p></div>
+          <div class="fback"><span>output and traceback go back; Claude fixes it and runs again</span></div>
+        </div>
+        <figcaption><b>Fig. 1</b> How it works. If VS Code holds the port, mpywb goes through the extension on 127.0.0.1 instead of opening it.</figcaption>
+      </figure>
 
       <div class="sub-h">Without / with</div>
       <table class="tbl vs">
@@ -297,17 +385,6 @@ footer a:hover{color:var(--gold-hi)}
         </tbody>
       </table>
 
-      <div class="session" aria-label="Example session">
-        <div class="hd">Example session</div>
-        <div class="msg you"><div class="who">you</div><div class="t">Blink the LED on pin 2 every half second, and print the board's temperature.</div></div>
-        <div class="msg"><div class="who">claude</div><div class="t">Writing <code>main.py</code> and running it with <code>run_file</code>…
-          <div class="out"><span class="e">Traceback (most recent call last):
-  File "main.py", line 7, in &lt;module&gt;
-AttributeError: 'module' object has no attribute 'temperature'</span></div>
-          On this ESP32-S3 the sensor is <code>esp32.mcu_temperature()</code>. Fixed and ran it again:
-          <div class="out">temp: 41 °C
-temp: 41 °C</div></div></div>
-      </div>
 
       <div class="sub-h">Advantages</div>
       <ul class="feats">
@@ -333,43 +410,7 @@ temp: 41 °C</div></div></div>
         <li><b>Ask</b><span>"What board is connected?", then "Blink the LED every half second." Claude writes <span class="mono">main.py</span>, runs it and shows you the output.</span></li>
       </ol>
 
-      <figure class="fig diagram">
-        <svg viewBox="0 0 790 300" role="img" aria-labelledby="dia-t">
-          <title id="dia-t">Claude talks to the mpywb MCP server over stdio. mpywb reaches the board over USB with mpremote, or through VS Code over 127.0.0.1 when the extension holds the port.</title>
-          <defs>
-            <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#17150f"/></marker>
-          </defs>
-          <g font-family="IBM Plex Mono,monospace" fill="#17150f">
-            <!-- edges -->
-            <path d="M186 64H290" stroke="#17150f" stroke-width="1.5" fill="none" marker-start="url(#ar)" marker-end="url(#ar)"/>
-            <text x="238" y="54" text-anchor="middle" font-size="11.5" fill="#6c6658">stdio · MCP</text>
-            <path d="M466 64H540V136H610" stroke="#17150f" stroke-width="1.5" fill="none" marker-end="url(#ar)"/>
-            <text x="548" y="94" font-size="11.5" fill="#6c6658">USB</text>
-            <text x="548" y="109" font-size="11.5" fill="#6c6658">mpremote</text>
-            <path d="M466 236H540V164H610" stroke="#17150f" stroke-width="1.5" fill="none" marker-end="url(#ar)"/>
-            <text x="548" y="206" font-size="11.5" fill="#6c6658">USB</text>
-            <path d="M378 98V202" stroke="#8a6318" stroke-width="1.5" stroke-dasharray="5 4" fill="none" marker-start="url(#ar)" marker-end="url(#ar)"/>
-            <text x="390" y="138" font-size="11.5" fill="#8a6318">127.0.0.1 link,</text>
-            <text x="390" y="153" font-size="11.5" fill="#8a6318">when VS Code</text>
-            <text x="390" y="168" font-size="11.5" fill="#8a6318">has the port</text>
-            <!-- nodes -->
-            <rect x="10" y="30" width="176" height="68" rx="3" fill="#faf8f2" stroke="#17150f" stroke-width="1.5"/>
-            <text x="28" y="58" font-size="15" font-weight="600">Claude</text>
-            <text x="28" y="80" font-size="11.5" fill="#6c6658">Code · Desktop · MCP</text>
-            <rect x="290" y="30" width="176" height="68" rx="3" fill="#faf8f2" stroke="#17150f" stroke-width="1.5"/>
-            <text x="308" y="58" font-size="15" font-weight="600">mpywb</text>
-            <text x="308" y="80" font-size="11.5" fill="#6c6658">plugin · MCP server</text>
-            <rect x="290" y="202" width="176" height="68" rx="3" fill="#faf8f2" stroke="#17150f" stroke-width="1.5"/>
-            <text x="308" y="230" font-size="15" font-weight="600">VS Code</text>
-            <text x="308" y="252" font-size="11.5" fill="#6c6658">MPY Workbench</text>
-            <rect x="610" y="112" width="160" height="76" rx="6" fill="#11100e" stroke="#d4a95a" stroke-width="2"/>
-            <text x="628" y="142" font-size="15" font-weight="600" fill="#ede7d9">Board</text>
-            <text x="628" y="164" font-size="11.5" fill="#9d9483">ESP32 · Pico · …</text>
-            <circle cx="754" cy="128" r="3.5" fill="#d4a95a"/>
-          </g>
-        </svg>
-        <figcaption><b>Fig. 3</b> Typical setup. Without VS Code, the plugin opens the port itself, only during each call.</figcaption>
-      </figure>
+
 
       <div class="sub-h">Pin description: MCP tools</div>
       <table class="tbl">
@@ -403,7 +444,7 @@ temp: 41 °C</div></div></div>
 
       <figure class="fig">
         <div class="frame"><img src="img/run-file.gif" alt="Run file runs the current file on the board and shows its output" width="960" height="591"></div>
-        <figcaption><b>Fig. 1</b> ▶ Run file runs the current file on the board and shows its output.</figcaption>
+        <figcaption><b>Fig. 2</b> ▶ Run file runs the current file on the board and shows its output.</figcaption>
       </figure>
 
       <div class="sub-h">Features</div>
@@ -428,7 +469,7 @@ temp: 41 °C</div></div></div>
         </ol>
         <figure class="fig">
           <div class="frame"><img src="img/sync.gif" alt="New files are uploaded to the board" width="1000" height="619" loading="lazy"></div>
-          <figcaption><b>Fig. 2</b> New files go to the board by themselves.</figcaption>
+          <figcaption><b>Fig. 3</b> New files go to the board by themselves.</figcaption>
         </figure>
       </div>
     </div>
@@ -565,6 +606,27 @@ mpywb sync --dry-run        <span class="c"># what sync would upload</span></pre
 </footer>
 
 <script>
+(()=>{
+  const body=document.querySelector('.cc-body'); if(!body) return;
+  const lines=[...body.children], btn=document.querySelector('.cc-replay');
+  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let timers=[];
+  const show=l=>{lines.forEach(x=>x.classList.remove('busy'));l.classList.add('on');if(l.classList.contains('t'))l.classList.add('busy')};
+  function play(){
+    timers.forEach(clearTimeout);timers=[];
+    lines.forEach(l=>l.classList.remove('on','busy'));
+    let t=0;
+    lines.forEach(l=>{
+      timers.push(setTimeout(()=>show(l),t));
+      t+=l.classList.contains('u')?1100:l.classList.contains('t')?650:l.classList.contains('c')?1300:900;
+    });
+    timers.push(setTimeout(()=>lines.forEach(x=>x.classList.remove('busy')),t));
+  }
+  if(still){lines.forEach(l=>l.classList.add('on'));return}
+  btn.onclick=play;
+  const io=new IntersectionObserver(e=>{if(e[0].isIntersecting){play();io.disconnect()}},{threshold:.3});
+  io.observe(body);
+})();
 document.querySelectorAll('.code').forEach(box=>{
   const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='copy';
   b.onclick=async()=>{
