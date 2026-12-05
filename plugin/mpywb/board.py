@@ -12,7 +12,7 @@ import re
 import time
 
 from . import deps
-from .codegen import (clean_traceback, hashes_code, state_code, info_code, make_dirs_code, parse_hashes, parse_info,
+from .codegen import (clean_traceback, hashes_code, parse_uid, uid_code, state_code, info_code, make_dirs_code, parse_hashes, parse_info,
                       parse_walk, split_raw_output, walk_code)
 
 # USB vendor IDs of boards and USB-serial chips MicroPython boards use
@@ -478,9 +478,16 @@ class Board:
             out.update(parse_hashes(self.run(hashes_code(paths[i:i + batch]), timeout=60, stop_at_timeout=True)["output"]))
         return out
 
+    def board_id(self):
+        """machine.unique_id() in hex ("unknown" if the board has none), read once per open."""
+        if not getattr(self, "_uid", None):
+            self._uid = parse_uid(self.exec_quiet(uid_code())) or "unknown"
+        return self._uid
+
     def state(self, want, walk_root=None):
         """(files {path: size}, folders, hashes) in one exec; see codegen.state_code."""
         out = self.run(state_code(want, walk_root), timeout=120, stop_at_timeout=True)["output"]
+        self._uid = parse_uid(out) or getattr(self, "_uid", None)
         files, dirs = parse_walk(out) if walk_root is not None else ({}, set())
         return files, dirs, parse_hashes(out)
 

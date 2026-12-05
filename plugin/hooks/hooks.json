@@ -1,5 +1,5 @@
 {
-  "description": "Uploads each file Claude edits to the MicroPython board, in projects with .mpy-workbench/ or .mpyignore (MPYWB_AUTO_UPLOAD=1 for any project, 0 to turn it off).",
+  "description": "Uploads each file Claude edits to the MicroPython board, in projects with .mpy-workbench/ or .mpyignore (MPYWB_AUTO_UPLOAD=1 for any project, 0 to turn it off), and shows one line after each board tool so you can see what happened on the board.",
   "hooks": {
     "PostToolUse": [
       {
@@ -9,6 +9,28 @@
             "type": "command",
             "command": "\"${MPYWB_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/bin/mpywb\" hook-upload",
             "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__plugin_mpy.workbench_board__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${MPYWB_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/bin/mpywb\" hook-tool",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "mcp__plugin_mpy.workbench_board__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${MPYWB_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/bin/mpywb\" hook-tool",
+            "timeout": 10
           }
         ]
       }

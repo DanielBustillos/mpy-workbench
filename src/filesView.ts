@@ -350,7 +350,7 @@ export class FilesTree implements vscode.TreeDataProvider<FileNode>, vscode.File
         if (this.connectPending) {
           this.connectPending = false;
           const rootPath = boardRoot();
-          this.connected.fire(summarize(this.local, found, rel => this.uploadedSha(toDevicePath(rel, rootPath))));
+          this.connected.fire(summarize(this.local, found, rel => this.uploadedSha(toDevicePath(rel, rootPath)), (rel, isDir) => this.matcher(rel, isDir)));
         }
         this.setMessage(found.size === 0 && this.local.size === 0 ? "No files here or on the board." : undefined);
         log.debug(`Files view: read ${found.size} board entries in ${Date.now() - started} ms`);

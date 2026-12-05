@@ -487,6 +487,9 @@ class LiveOutputTest(unittest.TestCase):
             def state(self, want, walk_root=None):
                 return {}, set(), {}
 
+            def board_id(self):
+                return "fake"
+
             def put(self, local, dev, board_sha=False):
                 return "unchanged"
 
@@ -617,6 +620,16 @@ class _MemBoard:
     def read_bytes(self, path):
         return self.files[path]
 
+    def read_text(self, path, limit=None):
+        if path not in self.files:
+            raise tools.BoardError("No such file or folder on the board: %s" % path)
+        return self.files[path].decode("utf-8", "replace")
+
+    uid = "b0a4d1"
+
+    def board_id(self):
+        return self.uid
+
     def state(self, want, walk_root=None):
         hashes = {}
         for p, sizes in want.items():
@@ -719,6 +732,14 @@ class RunFileUploadsAndChecksTest(unittest.TestCase):
         self.assertIn("NOT uploaded", note)
         self.assertIn("lib/sensores.py, line 1", note)
         self.assertEqual(self.board.written, [])
+        with _Env(MPYWB_PORT="/dev/fake9"):
+            _, user = tools.hook_upload_messages({"tool_input": {"file_path": os.path.join(self.project, "lib", "sensores.py")}})
+        self.assertEqual(user, "✗ MPY: lib/sensores.py not uploaded to the board (syntax error, line 1)")
+        self.write("lib/sensores.py", "def leer():\n    return 3\n")
+        with _Env(MPYWB_PORT="/dev/fake9"):
+            note, user = tools.hook_upload_messages({"tool_input": {"file_path": os.path.join(self.project, "lib", "sensores.py")}})
+        self.assertRegex(user, r"^↑ MPY: lib/sensores.py uploaded to the board \(/dev/fake9, \d+\.\d s\)$")
+        self.assertIn("uploaded to /lib/sensores.py", note)
 
     def test_the_check_can_be_turned_off(self):
         self.write("lib/sim/uart.py", "def leer(:\n")
@@ -934,7 +955,8 @@ class OutOfDateTest(unittest.TestCase):
         self.assertIn("both sides", self.line(text, "c.py"))
         self.assertIn("deleted there", self.line(text, "d.py"))
         self.assertIn("deleted from the project", self.line(text, "e.py"))
-        self.assertEqual(self.line(text, "log.csv").strip(), "↓  log.csv  — only on the board")
+        self.assertEqual(self.line(text, "log.csv").strip(), "↓  log.csv  — only on the board, never synced from this project")
+        self.assertIn("written by a program running on the board", text)
         self.assertIn("(new)", self.line(text, "new.py"))
         self.assertNotIn("x.py", text, "x.py matches since the sync")
         out = tools.tool_sync("/dev/fakeD")
@@ -975,6 +997,74 @@ class OutOfDateTest(unittest.TestCase):
         self.write("a.py", b"1")
         self.board.files["/a.py"] = b"2"
         self.assertIn("no earlier sync", tools.tool_diff(port="/dev/fakeD"))
+
+    def record(self):
+        import json
+
+        with open(os.path.join(self.project, ".mpy-workbench", "synced.json")) as f:
+            return json.load(f)
+
+    def test_each_board_has_its_own_record(self):
+        self.write("a.py", b"v1")
+        tools.tool_sync("/dev/fakeD")
+        self.write("a.py", b"v22")
+        self.assertIn("board copy is out of date", tools.tool_diff(port="/dev/fakeD"))
+        first = self.board
+        self.board = _MemBoard({"/a.py": b"old"})  # another board on the same port
+        self.board.uid = "c0ffee"
+        self.assertIn("no earlier sync", tools.tool_diff(port="/dev/fakeD"), "not compared with the first board")
+        tools.tool_sync("/dev/fakeD")
+        rec = self.record()
+        self.assertEqual(rec["v"], 2)
+        self.assertEqual(sorted(rec["boards"]), ["b0a4d1", "c0ffee"])
+        self.assertEqual(rec["boards"]["c0ffee"]["/a.py"][1], 3)
+        self.assertEqual(rec["boards"]["b0a4d1"]["/a.py"][1], 2)
+        self.board = first
+        self.assertIn("board copy is out of date", tools.tool_diff(port="/dev/fakeD"), "the first board kept its record")
+
+    def test_an_old_flat_record_is_taken_by_the_first_board(self):
+        import hashlib
+        import json
+
+        self.write("a.py", b"v2")
+        self.board.files["/a.py"] = b"v1"
+        os.makedirs(os.path.join(self.project, ".mpy-workbench"))
+        with open(os.path.join(self.project, ".mpy-workbench", "synced.json"), "w") as f:
+            json.dump({"/a.py": [hashlib.sha256(b"v1").hexdigest(), 2]}, f)
+        self.assertIn("board copy is out of date", tools.tool_diff(port="/dev/fakeD"))
+        tools.tool_sync("/dev/fakeD")
+        self.assertEqual(list(self.record()["boards"]), ["b0a4d1"])
+
+    def test_diff_of_a_file_changed_on_both_sides_shows_each_change(self):
+        self.write("c.py", b"a = 1\nb = 2\nc = 3\n")
+        tools.tool_sync("/dev/fakeD")
+        self.write("c.py", b"a = 1\nb = 2\nc = 30\n")
+        self.board.files["/c.py"] = b"a = 10\nb = 2\nc = 3\n"
+        text = tools.tool_diff("c.py", "/dev/fakeD")
+        self.assertIn("Changed on BOTH sides", text)
+        board_part, project_part = text.split("--- what the project changed")
+        self.assertIn("+a = 10", board_part)
+        self.assertNotIn("c = 30", board_part)
+        self.assertIn("+c = 30", project_part)
+        self.assertNotIn("a = 10", project_part)
+        self.board.files["/c.py"] = b"a = 1\nb = 2\nc = 3\n"
+        self.assertIn("Changed in the project since the last sync", tools.tool_diff("c.py", "/dev/fakeD"))
+        self.write("c.py", b"a = 1\nb = 2\nc = 3\n")
+        self.board.files["/c.py"] = b"a = 1\nb = 222\nc = 3\n"
+        self.assertIn("Changed ON THE BOARD", tools.tool_diff("c.py", "/dev/fakeD"))
+
+    def test_only_the_copies_still_recorded_are_kept(self):
+        import hashlib
+
+        base = os.path.join(self.project, ".mpy-workbench", "base")
+        self.write("a.py", b"v1")
+        tools.tool_sync("/dev/fakeD")
+        self.assertEqual(os.listdir(base), [hashlib.sha256(b"v1").hexdigest()])
+        self.write("a.py", b"v2")
+        tools.tool_sync("/dev/fakeD")
+        self.assertEqual(os.listdir(base), [hashlib.sha256(b"v2").hexdigest()])
+        with open(os.path.join(self.project, ".mpy-workbench", ".gitignore")) as f:
+            self.assertEqual(f.read().split(), ["synced.json", "base/"])
 
 
 class _FsBoard(_MemBoard):
@@ -1110,6 +1200,207 @@ class NewToolsTest(unittest.TestCase):
     def test_new_tools_are_listed(self):
         names = {t["name"] for t in TOOLS}
         self.assertTrue({"install_package", "delete_file", "download_file", "hard_reset", "rescue_board"} <= names)
+
+
+
+class BoardIdTest(unittest.TestCase):
+    def test_uid_code_runs_without_machine(self):
+        from mpywb.codegen import parse_uid, uid_code
+
+        out = subprocess.run([sys.executable, "-c", uid_code()], capture_output=True, text=True).stdout
+        self.assertEqual(parse_uid(out), "unknown")
+        self.assertEqual(parse_uid("x\nMPYWB_UID:A1B2\n"), "a1b2")
+
+
+class ToolSummaryTest(unittest.TestCase):
+    """The line the user sees after each board tool (PostToolUse hook)."""
+
+    def ev(self, name, text, ms=1234):
+        return {"tool_name": "mcp__plugin_mpy-workbench_board__" + name, "duration_ms": ms,
+                "tool_response": [{"type": "text", "text": text}]}
+
+    def test_run_file(self):
+        ok = "Ran /main.py on the board (/dev/x, uploaded first: /main.py, /lib/a.py).\nFinished.\n--- output ---\nhi"
+        self.assertEqual(tools.tool_summary(self.ev("run_file", ok)),
+                         "▶ MPY: Ran /main.py, finished, uploaded /main.py, /lib/a.py (1.2 s)")
+        err = ("Ran /main.py on the board (/dev/x, board copy was already up to date).\nFinished with an error.\n"
+               "--- output ---\n(no output)\n--- error ---\nTraceback (most recent call last):\n  File \"main.py\", line 3\n"
+               "NameError: name 'x' isn't defined")
+        self.assertEqual(tools.tool_summary(self.ev("run_file", err)),
+                         "✗ MPY: Ran /main.py, error: NameError: name 'x' isn't defined (1.2 s)")
+        running = "Ran /main.py on the board (/dev/x, all 3 project files were already up to date).\nStill running after 10 s (left running)."
+        self.assertEqual(tools.tool_summary(self.ev("run_file", running)), "▶ MPY: Ran /main.py, still running (1.2 s)")
+
+    def test_other_tools_and_lookups(self):
+        self.assertEqual(tools.tool_summary(self.ev("stop", "Stopped whatever was running on /dev/x; the board is at the REPL.", None)),
+                         "🔌 MPY stop: Stopped whatever was running on /dev/x; the board is at the REPL.")
+        self.assertIsNone(tools.tool_summary(self.ev("list_files", "main.py  (3 bytes)")))
+        self.assertIsNone(tools.tool_summary({"tool_name": "Write"}))
+        failed = {"hook_event_name": "PostToolUseFailure", "tool_name": "mcp__plugin_mpy-workbench_board__list_files",
+                  "error": "No MicroPython board found on USB. Plug it in.\nmore", "duration_ms": 67}
+        self.assertEqual(tools.tool_summary(failed), "✗ MPY list_files: No MicroPython board found on USB. Plug it in. (0.1 s)")
+
+    def test_hook_cli_never_fails(self):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "bin", "mpywb"), "hook-tool"], input="not json",
+                           capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "bin", "mpywb"), "hook-tool"],
+                           input=json.dumps(self.ev("sync", "Synced the project to /dev/x:\nuploaded /a.py")),
+                           capture_output=True, text=True)
+        self.assertEqual(json.loads(r.stdout), {"systemMessage": "🔌 MPY sync: Synced the project to /dev/x: (1.2 s)"})
+
+S3_FLASH_ID = """esptool v5.7.0
+Connected to ESP32-S3 on /dev/cu.usbmodem1101:
+Chip type:          ESP32-S3 (QFN56) (revision v0.2)
+Features:           Wi-Fi, BT 5 (LE), Dual Core + LP Core, 240MHz, Embedded Flash 4MB (XMC), Embedded PSRAM 2MB (AP_3v3)
+USB mode:           USB-Serial/JTAG
+MAC:                68:ee:8f:da:c1:5c
+Detected flash size: 4MB
+"""
+C3_FLASH_ID = """Chip type:          ESP32-C3 (QFN32) (revision v0.4)
+Features:           Wi-Fi, BT 5 (LE), Single Core, 160MHz, Embedded Flash 4MB (XMC)
+USB mode:           USB-Serial/JTAG
+MAC:                e4:b3:23:c5:96:ac
+Detected flash size: 4MB
+"""
+PAGE = """<h2>Firmware</h2>
+<a href="/resources/firmware/ESP32_GENERIC_S3-20260824-v1.29.0.bin">[.bin]</a>
+<a href="/resources/firmware/ESP32_GENERIC_S3-20260824-v1.29.0.bin">[.bin]</a>
+<a href="/resources/firmware/ESP32_GENERIC_S3-20260101-v1.28.0.bin">[.bin]</a>
+<a href="/resources/firmware/ESP32_GENERIC_S3-20261130-v1.30.0-preview.12.gabc.bin">[.bin]</a>
+<a href="/resources/firmware/ESP32_GENERIC_S3-SPIRAM_OCT-20260824-v1.29.0.bin">[.bin]</a>
+<a href="/resources/firmware/ESP32_GENERIC_S3-FLASH_4M-20250415-v1.25.0.bin">[.bin]</a>
+<pre>esptool.py --baud 460800 write_flash 0 ESP32_BOARD_NAME-DATE-VERSION.bin</pre>
+"""
+
+
+class FirmwareTest(unittest.TestCase):
+    def setUp(self):
+        from mpywb import firmware
+        self.fw = firmware
+
+    def test_parse_chip_v5_and_v4(self):
+        i = self.fw.parse_chip(S3_FLASH_ID)
+        self.assertEqual((i["chip"], i["model"], i["package"], i["revision"]), ("ESP32-S3", "ESP32-S3", "QFN56", "v0.2"))
+        self.assertEqual((i["flash_mb"], i["psram_mb"], i["usb"], i["mac"]), (4, 2, "USB-Serial/JTAG", "68:ee:8f:da:c1:5c"))
+        old = self.fw.parse_chip("Chip is ESP32-D0WD-V3 (revision v3.1)\nFeatures: WiFi, BT, Dual Core\nDetected flash size: 4MB\n")
+        self.assertEqual((old["chip"], old["model"], old["revision"]), ("ESP32", "ESP32-D0WD-V3", "v3.1"))
+
+    def test_pick_variant(self):
+        pv = lambda text: self.fw.pick_variant(self.fw.parse_chip(text))[:2]
+        self.assertEqual(pv(S3_FLASH_ID), ("ESP32_GENERIC_S3", ""))  # 2 MB quad PSRAM: the standard build
+        self.assertEqual(pv(S3_FLASH_ID.replace("PSRAM 2MB", "PSRAM 8MB")), ("ESP32_GENERIC_S3", "SPIRAM_OCT"))
+        self.assertEqual(pv(C3_FLASH_ID), ("ESP32_GENERIC_C3", ""))
+        self.assertEqual(pv("Chip type: ESP32-D2WD (revision v1.0)\nFeatures: Wi-Fi, BT, Dual Core\n"), ("ESP32_GENERIC", "D2WD"))
+        self.assertEqual(pv("Chip type: ESP32-U4WDH (revision v3.0)\nFeatures: Wi-Fi, BT, Single Core, 160MHz\n"), ("ESP32_GENERIC", "UNICORE"))
+        board, variant, _why, notes = self.fw.pick_variant(self.fw.parse_chip("Chip type: ESP32-D0WD-V3 (revision v3.1)\nFeatures: Wi-Fi\n"))
+        self.assertEqual((board, variant), ("ESP32_GENERIC", ""))
+        self.assertTrue(any("WROVER" in n for n in notes))
+        self.assertEqual(pv("Chip type: ESP32-P4 (revision v1.0)\n"), ("ESP32_GENERIC_P4", "PRE_REV3"))
+        self.assertIsNone(self.fw.pick_variant({"chip": "ESP8266"})[0])
+
+    def test_download_page(self):
+        page = self.fw.parse_download_page(PAGE, "ESP32_GENERIC_S3")
+        self.assertEqual(page["offset"], "0")
+        names = [(b["name"], b["version"]) for b in page["builds"]]
+        self.assertNotIn("v1.30.0", [v for _n, v in names])  # previews left out
+        self.assertEqual(len(names), len(set(names)))
+        best = self.fw.choose_build(page["builds"], "ESP32_GENERIC_S3")
+        self.assertEqual(best["url"], "https://micropython.org/resources/firmware/ESP32_GENERIC_S3-20260824-v1.29.0.bin")
+        self.assertEqual(self.fw.choose_build(page["builds"], "ESP32_GENERIC_S3", "1.28.0")["version"], "v1.28.0")
+        self.assertIsNone(self.fw.choose_build(page["builds"], "ESP32_GENERIC_S3", "1.20.0"))
+        self.assertEqual(self.fw.variants_by_name(page["builds"])["ESP32_GENERIC_S3-FLASH_4M"], "v1.25.0")
+        self.assertEqual(self.fw.parse_download_page(PAGE.replace("write_flash 0", "write_flash -z 0x1000"), "X")["offset"], "0x1000")
+
+    def _fake(self, files, calls, image="ESP32-S3", write_code=0):
+        fw = self.fw
+        page = fw.parse_download_page(PAGE, "ESP32_GENERIC_S3")
+
+        class Held:
+            def __init__(self, port):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *e):
+                pass
+
+        def esptool(port, args, timeout=0):
+            calls.append(args[-3] if args[0] == "--baud" else args[0])
+            return (write_code if "write-flash" in args else 0), "Wrote 1754736 bytes (1052483 compressed) at 0x00000000 in 7.8 seconds"
+
+        patches = {
+            "_check_port": lambda p: "/dev/cu.test",
+            "_current_micropython": lambda p: ("MicroPython 1.24.1 on S3", files),
+            "_HeldPort": Held,
+            "read_chip": lambda p: fw.parse_chip(S3_FLASH_ID),
+            "download_page": lambda b: page,
+            "fetch": lambda b: (calls.append("fetch"), __file__)[1],
+            "image_chip": lambda p: image,
+            "esptool": esptool,
+            "_backup": lambda port, f, project: (calls.append("backup"), os.path.join(project, ".mpy-workbench", "backups", "x"))[1],
+            "_restore": lambda port, folder, f: (calls.append("restore"), len(f))[1],
+            "_new_version": lambda port, seconds=30: "MicroPython v1.29.0 on S3",
+            "_wait_for_port": lambda port, seconds=30: True,
+            "time": type("T", (), {"sleep": staticmethod(lambda s: None), "monotonic": staticmethod(lambda: 0),
+                                   "strftime": staticmethod(lambda f: "t")}),
+        }
+        saved = {k: getattr(fw, k) for k in patches}
+        for k, v in patches.items():
+            setattr(fw, k, v)
+        self.addCleanup(lambda: [setattr(fw, k, v) for k, v in saved.items()])
+
+    def test_install_without_confirm_only_plans(self):
+        calls = []
+        self._fake({"/main.py": 10, "/lib/x.py": 5}, calls)
+        text = self.fw.tool_install_firmware(project=tempfile.gettempdir())
+        self.assertIn("nothing done yet", text)
+        self.assertIn("ESP32_GENERIC_S3, MicroPython v1.29.0", text)
+        self.assertIn("2 file(s) on the board", text)
+        self.assertIn("confirm=true", text)
+        self.assertEqual(calls, [])
+
+    def test_install_with_confirm_backs_up_flashes_and_restores(self):
+        calls = []
+        self._fake({"/main.py": 10}, calls)
+        text = self.fw.tool_install_firmware(confirm=True, project=tempfile.gettempdir())
+        self.assertEqual(calls, ["backup", "fetch", "erase-flash", "write-flash", "restore"])
+        self.assertIn("MicroPython installed on /dev/cu.test", text)
+        self.assertIn("in 7.8 s", text)
+        self.assertIn("Put back the 1 file(s)", text)
+
+    def test_install_refuses_wrong_image_and_wrong_build(self):
+        calls = []
+        self._fake({}, calls, image="ESP32-C3")
+        with self.assertRaises(tools.BoardError) as e:
+            self.fw.tool_install_firmware(confirm=True, project=tempfile.gettempdir())
+        self.assertIn("nothing was written", str(e.exception))
+        self.assertNotIn("erase-flash", calls)
+        with self.assertRaises(tools.BoardError) as e:
+            self.fw.tool_install_firmware(firmware="ESP32_GENERIC_C3", project=tempfile.gettempdir())
+        self.assertIn("not a build for this ESP32-S3", str(e.exception))
+        with self.assertRaises(tools.BoardError) as e:
+            self.fw.tool_install_firmware(version="1.10.0", project=tempfile.gettempdir())
+        self.assertIn("ESP32_GENERIC_S3-SPIRAM_OCT (newest v1.29.0)", str(e.exception))
+
+    def test_failed_write_says_the_board_is_erased(self):
+        calls = []
+        self._fake({}, calls, write_code=2)
+        with self.assertRaises(tools.BoardError) as e:
+            self.fw.tool_install_firmware(confirm=True, project=tempfile.gettempdir())
+        self.assertIn("has no firmware now", str(e.exception))
+        self.assertEqual(calls.count("write-flash"), 2)  # retried at the default speed
+
+    def test_esptool_failure_hints(self):
+        self.assertIn("BOOT", self.fw._esptool_failure("p", "Connecting....\nA fatal error occurred: Failed to connect to Espressif device"))
+        self.assertIn("plugged in", self.fw._esptool_failure("p", "Could not configure port: (6, 'Device not configured')"))
+
+    def test_mcp_lists_the_firmware_tools(self):
+        names = {t["name"]: t for t in TOOLS}
+        self.assertTrue(names["firmware_info"]["annotations"]["readOnlyHint"])
+        self.assertTrue(names["install_firmware"]["annotations"]["destructiveHint"])
+        self.assertIn("confirm", names["install_firmware"]["inputSchema"]["properties"])
 
 
 if __name__ == "__main__":

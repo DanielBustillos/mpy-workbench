@@ -181,7 +181,8 @@ def state_code(want, walk_root=None):
     """One exec for comparing: the SHA-256 of each board file in `want` ({path: [sizes]}),
     but only when its size is one of those sizes (any other size cannot match, so the
     file is not read: MPYWB_HASH:~<size>:<path>). With walk_root it also lists every
-    file under it like walk_code, hashing the wanted ones on the way."""
+    file under it like walk_code, hashing the wanted ones on the way. It ends with the
+    board's id (uid_code)."""
     hm = py_str(HASH_MARK)
     lines = [
         "import os",
@@ -246,7 +247,7 @@ def state_code(want, walk_root=None):
             "  else:",
             "   _h(_p, _S[_n] if _S[_n] >= 0 else os.stat(_p)[6])",
         ]
-    return "\n".join(lines)
+    return "\n".join(lines) + "\n" + uid_code()
 
 
 def parse_hashes(out):
@@ -342,3 +343,26 @@ def parse_disable_main(out):
             _, name, new = line.strip().split(":", 2)
             got[name] = None if new == "-" else new
     return got
+
+
+UID_MARK = "MPYWB_UID"
+
+
+def uid_code():
+    """Prints MPYWB_UID:<hex of machine.unique_id()>, or MPYWB_UID:unknown. The VS Code
+    extension prints the same id (src/fileStatus.ts), so both keep the same record per board."""
+    return "\n".join([
+        "try:",
+        " import machine, binascii",
+        " print(%s + ':' + binascii.hexlify(machine.unique_id()).decode())" % py_str(UID_MARK),
+        "except Exception:",
+        " print(%s + ':unknown')" % py_str(UID_MARK),
+    ])
+
+
+def parse_uid(out):
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith(UID_MARK + ":"):
+            return line[len(UID_MARK) + 1:].lower() or None
+    return None

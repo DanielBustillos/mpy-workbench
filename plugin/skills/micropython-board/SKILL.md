@@ -41,8 +41,11 @@ program can hold the port, so it fights with these tools and ends the live log.
 
 - In a MicroPython project (`.mpy-workbench/` or `.mpyignore` present) every file you write or
   edit is uploaded right away by a hook; its note tells you if an upload failed.
-- `diff` shows which files are out of date and which side changed since they last matched (with
-  a path: a line diff).
+- `diff` shows which files are out of date and which side changed since they last matched (each
+  board has its own record). With a path: a line diff; when both sides changed, what each side
+  changed since the last sync, so you can apply the board's changes to the project file and upload it.
+- Files `diff` lists as only on the board and never synced are usually written by the program (logs,
+  data). Offer `download_file`, or listing them in `.mpy-workbench/.mpyignore` so they stop being reported.
 - `sync` uploads everything that differs. Use `dry_run` first; only use `delete` after the user
   agrees, since it removes files that are only on the board. A file `diff` says was changed on the
   board would be overwritten: show the user its line diff first, and `download_file` it if they
@@ -62,6 +65,12 @@ program can hold the port, so it fights with these tools and ends the live log.
 - If every tool says the board does not answer, or a main.py keeps restarting or sleeping,
   `rescue_board` stops it and renames /main.py to /main.py.disabled. On native USB boards (ESP32-S3,
   Pico) ask the user first to be ready to press the reset button while it waits.
+- A board without MicroPython (new, or with Arduino or factory firmware), or one the user wants on a newer
+  MicroPython: `firmware_info` says the chip and the build that fits. `install_firmware` without `confirm`
+  returns the plan: show it, say that erasing can't be undone (the board's files are copied to
+  .mpy-workbench/backups/ and put back), and only after the user agrees call it with `confirm=true`. If
+  firmware_info notes a doubt (WROVER PSRAM, N8R8 modules), ask the user which board they have. If
+  esptool can't reach the board, ask the user to hold BOOT, press RESET, let go of BOOT. Pico: not yet.
 - If the port is busy, the error names the program that has it open (on macOS and Linux). VS Code with
   MPY Workbench 0.4.5 or newer shares the board (the tools work through it); with an older version, ask
   the user to update it or to run "MPY Workbench: Release Serial Port" there.

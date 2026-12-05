@@ -34,6 +34,10 @@ import {
   rerunLastFile,
   onBoardShaRemembered,
   setBoardShaStore,
+  setCurrentBoard,
+  onBoardChanged,
+  currentBoardId,
+  rememberedBoardSha,
   reloadBoardSha,
   getConfiguredDevice
 } from "./mpremoteCommands";
@@ -49,7 +53,7 @@ import { needsDownload, needsUpload } from "./batchTransfer";
 import { MIN_COMPRESS_BYTES } from "./compressedUpload";
 import { countSuccess, readReviewState, shouldAskForReview, afterReviewAnswer, REVIEW_URL } from "./reviewPrompt";
 import { createHash } from "node:crypto";
-import { readSyncedFile, writeSyncedFile } from "./syncedRecord";
+import { readBase, readSyncedFile, recordOf, writeSyncedFile } from "./syncedRecord";
 
 export function activate(context: vscode.ExtensionContext) {
   // Check if mpremote is available
@@ -313,25 +317,40 @@ export function activate(context: vscode.ExtensionContext) {
     save: items => context.workspaceState.update(PENDING_KEY, items)
   });
 
-  // What the board and the project held when they last matched, kept between sessions
+  // What each board and the project held when they last matched, kept between sessions
   // and shared with the Claude plugin in .mpy-workbench/synced.json: a file that differs
-  // shows which side changed. Before the project is initialized it lives in the
-  // workspace state (older versions kept only the hashes there).
+  // shows which side changed. One record per board (its unique id, read with the board's
+  // files). Before the project is initialized it lives in the workspace state (older
+  // versions kept only the hashes there, for whatever board was plugged in).
   const BOARD_SHA_KEY = "mpyWorkbench.uploadedHashes";
+  const LAST_BOARD_KEY = "mpyWorkbench.lastBoardId";
   const wsDir = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   setBoardShaStore({
-    load: () => {
+    load: board => {
+      const dir = wsDir();
+      const file = dir ? readSyncedFile(dir) : undefined;
+      const own = file ? recordOf(file, board) : {};
+      if (file && board && file.boards[board]) return own;
+      // No record of this board in the file yet: the old workspace-state hashes still count
       const out: Record<string, [string, number]> = {};
       const legacy = context.workspaceState.get<Record<string, string | [string, number]>>(BOARD_SHA_KEY) ?? {};
       for (const [k, v] of Object.entries(legacy)) out[k] = typeof v === "string" ? [v, -1] : v;
-      const dir = wsDir();
-      return { ...out, ...(dir ? readSyncedFile(dir) ?? {} : {}) };
+      return { ...out, ...own };
     },
-    save: (updates, removed, all) => {
+    save: (board, updates, removed, all) => {
       const dir = wsDir();
-      if (!dir || !writeSyncedFile(dir, updates, removed)) void context.workspaceState.update(BOARD_SHA_KEY, all);
+      // Keep the bytes of each recorded file, for merging when both sides change later
+      const files: Record<string, string> = {};
+      for (const dev of Object.keys(updates)) { const abs = deviceToLocalAbs(dev); if (abs) files[dev] = abs; }
+      if (!dir || !writeSyncedFile(dir, board, updates, removed, files)) void context.workspaceState.update(BOARD_SHA_KEY, all);
     }
-  });
+  }, context.workspaceState.get<string>(LAST_BOARD_KEY));
+  context.subscriptions.push(mp.onBoardIdentified(id => setCurrentBoard(id)));
+  context.subscriptions.push(onBoardChanged(id => {
+    void context.workspaceState.update(LAST_BOARD_KEY, id);
+    log.info(`Board ${id} identified: comparing with its own record`);
+    tree.refreshMarks();
+  }));
   {
     // The plugin writes the same file: take its changes, then redraw the marks
     const ws0 = vscode.workspace.workspaceFolders?.[0];
@@ -365,6 +384,7 @@ export function activate(context: vscode.ExtensionContext) {
       const failed = await uploadSaved(toItems(plan.auto), true);
       if (failed.length === 0) vscode.window.setStatusBarMessage(`Board: uploaded ${files(plan.auto.length)} saved while it was away`, 6000);
     }
+    void offerBoardOnly(s.boardOnly);
     const { changedHere, onlyHere } = plan.offer;
     const parts: string[] = [];
     if (changedHere.length) parts.push(`${files(changedHere.length)} changed here`);
@@ -381,6 +401,66 @@ export function activate(context: vscode.ExtensionContext) {
       await vscode.commands.executeCommand("mpyWorkbenchFsView.focus");
     }
   }
+  /**
+   * Files only on the board that were never synced: usually written by a program running
+   * there (logs, data). Each one is mentioned once; it can be brought into the project or
+   * left on the board and ignored (.mpyignore), which stops it showing as "only on the board".
+   */
+  const REPORTED_KEY = "mpyWorkbench.reportedBoardOnly";
+  async function offerBoardOnly(rels: string[]): Promise<void> {
+    const seen = new Set(context.workspaceState.get<string[]>(REPORTED_KEY) ?? []);
+    const fresh = rels.filter(r => !seen.has(r));
+    if (fresh.length === 0) return;
+    for (const r of fresh) seen.add(r);
+    void context.workspaceState.update(REPORTED_KEY, [...seen].slice(-500));
+    const names = fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? ` and ${fresh.length - 3} more` : "");
+    const one = fresh.length === 1;
+    const choice = await vscode.window.showInformationMessage(
+      `${one ? "A file" : `${fresh.length} files`} on the board ${one ? "is" : "are"} not in this project (written by a program on the board?): ${names}.`,
+      "Download", "Keep Only on Board", "Show Files");
+    if (choice === "Download") await downloadBoardFiles(fresh);
+    else if (choice === "Keep Only on Board") await ignoreOnBoard(fresh.map(rel => ({ rel, isDir: false })));
+    else if (choice === "Show Files") await vscode.commands.executeCommand("mpyWorkbenchFsView.focus");
+  }
+
+  /** Copies board files into the project (same paths); each counts as synced. */
+  async function downloadBoardFiles(rels: string[]): Promise<void> {
+    const done: string[] = [];
+    for (const rel of rels) {
+      const at = tree.locate(rel);
+      if (!at) continue;
+      try {
+        await fs.mkdir(path.dirname(at.localPath), { recursive: true });
+        await withAutoSuspend(() => mp.cpFromDevice(at.devicePath, at.localPath));
+        const bytes = await fs.readFile(at.localPath);
+        rememberBoardSha(at.devicePath, createHash("sha256").update(bytes).digest("hex"), bytes.length);
+        tree.addNode(at.devicePath, false);
+        done.push(rel);
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Could not download ${at.devicePath}: ${err?.message ?? String(err)}`);
+        break;
+      }
+    }
+    if (done.length) vscode.window.setStatusBarMessage(`Board: downloaded ${done.join(", ")}`, 6000);
+  }
+
+  /** Adds board files or folders to .mpy-workbench/.mpyignore: they stay on the board and are not reported. */
+  async function ignoreOnBoard(items: { rel: string; isDir: boolean }[]): Promise<void> {
+    const ws = vscode.workspace.workspaceFolders?.[0];
+    if (!ws || items.length === 0) return;
+    await ensureWorkbenchIgnoreFile(ws.uri.fsPath);
+    const file = path.join(ws.uri.fsPath, MPY_WORKBENCH_DIR, ".mpyignore");
+    let text = "";
+    try { text = await fs.readFile(file, "utf8"); } catch { /* new */ }
+    const have = new Set(text.split(/\r?\n/).map(l => l.trim()));
+    const lines = items.map(i => "/" + i.rel + (i.isDir ? "/" : "")).filter(l => !have.has(l));
+    if (lines.length === 0) return;
+    const head = text && !text.endsWith("\n") ? "\n" : "";
+    await fs.appendFile(file, head + "# Kept only on the board (written there)\n" + lines.join("\n") + "\n");
+    vscode.window.setStatusBarMessage(`Kept only on the board: ${items.map(i => i.rel).join(", ")} (in .mpyignore)`, 6000);
+    tree.refreshAll();
+  }
+
   const pendingStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);
   pendingStatus.command = "mpyWorkbench.uploadPending";
   context.subscriptions.push(pendingStatus);
@@ -1317,6 +1397,8 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         await fs.mkdir(path.dirname(abs), { recursive: true });
         await withAutoSuspend(() => mp.cpFromDevice(node.path, abs));
+        const bytes = await fs.readFile(abs);
+        rememberBoardSha(node.path, createHash("sha256").update(bytes).digest("hex"), bytes.length); // a download is a sync too
         tree.addNode(node.path, false);
         vscode.window.showInformationMessage(`Synced board → local: ${node.path}`);
         const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
@@ -1339,6 +1421,53 @@ export function activate(context: vscode.ExtensionContext) {
       } catch (err: any) {
         vscode.window.showErrorMessage(`Could not read ${node.path} from the board: ${err?.message ?? String(err)}`);
       }
+    }),
+    vscode.commands.registerCommand("mpyWorkbench.mergeWithBoard", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node || node.kind !== "file") return;
+      const abs = deviceToLocalAbs(node.path);
+      const dir = wsDir();
+      if (!abs || !dir) { vscode.window.showErrorMessage("No workspace folder open"); return; }
+      // The version both sides started from: kept when the file was last synced
+      const last = rememberedBoardSha(node.path);
+      const base = last ? readBase(dir, last) : undefined;
+      if (!base) {
+        vscode.window.showInformationMessage(`No copy of ${node.name} as it was at the last sync, so only the two versions can be compared.`);
+        await vscode.commands.executeCommand("mpyWorkbench.compareWithBoard", node);
+        return;
+      }
+      const tmp = (side: string) => vscode.Uri.joinPath(context.globalStorageUri, "merge", `${Date.now()}`, side, path.posix.basename(node!.path));
+      const baseUri = tmp("last-sync"), boardUri = tmp("board"), localCopy = tmp("this-computer");
+      try {
+        for (const u of [baseUri, boardUri, localCopy]) await fs.mkdir(path.dirname(u.fsPath), { recursive: true });
+        await fs.writeFile(baseUri.fsPath, base);
+        await fs.copyFile(abs, localCopy.fsPath);
+        await withAutoSuspend(() => mp.cpFromDevice(node!.path, boardUri.fsPath));
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Could not read ${node.path} from the board: ${err?.message ?? String(err)}`);
+        return;
+      }
+      try {
+        // VS Code's 3-way merge editor; the result is written to the local file
+        await vscode.commands.executeCommand("_open.mergeEditor", {
+          base: baseUri,
+          input1: { uri: boardUri, title: "Board", description: node.path },
+          input2: { uri: localCopy, title: "This computer", description: path.basename(abs) },
+          output: vscode.Uri.file(abs),
+        });
+        vscode.window.setStatusBarMessage(`Merge ${node.name}: accept changes from each side, then Complete Merge and save; upload it after.`, 15000);
+      } catch (err: any) {
+        log.warn("Merge editor not available, showing two comparisons:", String(err?.message ?? err));
+        await vscode.commands.executeCommand("vscode.diff", baseUri, boardUri, `${node.name} (last sync ↔ board)`);
+        await vscode.commands.executeCommand("vscode.diff", baseUri, vscode.Uri.file(abs), `${node.name} (last sync ↔ this computer)`,
+          { viewColumn: vscode.ViewColumn.Beside });
+      }
+    }),
+    vscode.commands.registerCommand("mpyWorkbench.ignoreBoardFile", async (node?: Esp32Node) => {
+      node = selectedBoardNode(node);
+      if (!node) return;
+      const rel = toLocalRelative(node.path, vscode.workspace.getConfiguration().get<string>("mpyWorkbench.rootPath", "/"));
+      if (rel) await ignoreOnBoard([{ rel, isDir: node.kind === "dir" }]);
     }),
     vscode.commands.registerCommand("mpyWorkbench.delete", async (node?: Esp32Node) => {
       node = selectedBoardNode(node);

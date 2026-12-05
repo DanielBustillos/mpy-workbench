@@ -360,6 +360,17 @@
         "icon": "$(diff)"
       },
       {
+        "command": "mpyWorkbench.mergeWithBoard",
+        "category": "MPY Workbench",
+        "title": "Merge Board and Local Changes",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "mpyWorkbench.ignoreBoardFile",
+        "category": "MPY Workbench",
+        "title": "Keep Only on Board (Add to .mpyignore)"
+      },
+      {
         "command": "mpyWorkbench.boardMenu",
         "title": "Board Menu",
         "category": "MPY Workbench",
@@ -403,7 +414,12 @@
       "view/item/context": [
         {
           "command": "mpyWorkbench.compareWithBoard",
-          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\b(modified|differs|boardChanged|bothChanged)\\b/",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\b(modified|differs|boardChanged)\\b/",
+          "group": "inline@0"
+        },
+        {
+          "command": "mpyWorkbench.mergeWithBoard",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\bbothChanged\\b/",
           "group": "inline@0"
         },
         {
@@ -445,6 +461,16 @@
           "command": "mpyWorkbench.compareWithBoard",
           "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\blocal\\b/ && viewItem =~ /\\bboard\\b/",
           "group": "1_sync@2"
+        },
+        {
+          "command": "mpyWorkbench.mergeWithBoard",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\bbothChanged\\b/",
+          "group": "1_sync@3"
+        },
+        {
+          "command": "mpyWorkbench.ignoreBoardFile",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\bboardOnly\\b/",
+          "group": "1_sync@4"
         },
         {
           "command": "mpyWorkbench.renameNode",
@@ -533,6 +559,14 @@
         },
         {
           "command": "mpyWorkbench.compareWithBoard",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.mergeWithBoard",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.ignoreBoardFile",
           "when": "false"
         },
         {

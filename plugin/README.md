@@ -33,13 +33,15 @@ your project folder and click **Install**. Then ask Claude, for example, "blink 
 | `run_code` | Runs a few lines, like the REPL |
 | `read_output` / `stop` | Reads what a program that keeps running printed, or stops it |
 | `upload` | Uploads a file or folder; only what changed, checked by SHA-256 |
-| `sync` / `diff` | Makes the board match the project folder, or shows which files are out of date and which side changed since they last matched (with a line diff for one file) |
+| `sync` / `diff` | Makes the board match the project folder, or shows which files are out of date and which side changed since they last matched, per board (for one file: a line diff, or what each side changed when both did, to merge them) |
 | `list_files` / `read_file` | Looks at the board's files |
 | `board_info` / `list_ports` | Chip, MicroPython version, memory, ports |
 | `soft_reset` / `hard_reset` | Clears memory and imported modules, or restarts the board completely and shows its boot output |
 | `install_package` | Installs libraries with mip (`ssd1306`, `aioble`, `github:org/repo`…); this computer downloads them, no Wi-Fi needed |
 | `delete_file` / `download_file` | Deletes one file or folder on the board, or copies a board file (logs, CSV, binaries) into the project |
 | `rescue_board` | Gets back a board a program took over (a loop that ignores Ctrl-C, a crash or deep-sleep loop) and renames `/main.py` |
+| `firmware_info` | Reads an ESP32's chip with esptool (flash, PSRAM, USB) and says which MicroPython build from micropython.org fits it; works on boards without MicroPython |
+| `install_firmware` | Puts MicroPython on an ESP32 or updates it: without `confirm` only the plan; with it, keeps a copy of the board's files in `.mpy-workbench/backups/`, erases, writes, checks and puts the files back. Pico: not yet |
 
 Project files keep their path on the board: `lib/util.py` here is `/lib/util.py` there.
 
@@ -47,6 +49,16 @@ Project files keep their path on the board: `lib/util.py` here is `/lib/util.py`
 goes on writing what it prints to `.mpy-workbench/output.log` in the project, live. Watch it with
 `tail -f .mpy-workbench/output.log` or `mpywb follow`. A background process holds the port for that, and gives it
 up as soon as any command needs the board, the program ends or Claude's session closes.
+
+## Seeing what happens on the board
+
+- **One line per board action:** after each upload Claude makes, and after each board tool, you see a line
+  such as `↑ MPY: lib/sensor.py uploaded to the board (/dev/cu.usbmodem101, 0.4 s)`,
+  `▶ MPY: Ran /main.py, finished (1.2 s)` or `✗ MPY: main.py not uploaded to the board (syntax error, line 12)`.
+  Lookups (listing or reading files) stay quiet; failures are always shown.
+- **Commands:** `/mpy-workbench:board` (board, port and which files are out of date), `/mpy-workbench:run [file]`,
+  `/mpy-workbench:sync` (shows what would change first, and asks before overwriting changes made on the board) and
+  `/mpy-workbench:stop`.
 
 ## The board follows the project
 

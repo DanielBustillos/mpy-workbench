@@ -18,10 +18,16 @@ run by its author.
 
 ## Network
 
-The only network access is the first time the plugin runs, if `mpremote` (MicroPython's
-official tool) is not installed: it downloads it from the Python Package Index
-(`pypi.org`, `files.pythonhosted.org`) with `pip`. PyPI's own privacy policy applies to
-that download.
+The plugin goes online only to download things, never to send your data:
+
+- The first time it runs, if `mpremote` (MicroPython's official tool) is not installed,
+  and the first time you check or install a board's firmware, for `esptool` (Espressif's
+  tool): both come from the Python Package Index (`pypi.org`, `files.pythonhosted.org`)
+  with `pip`. PyPI's own privacy policy applies to those downloads.
+- Checking or installing firmware reads `micropython.org`'s download page for your chip
+  and downloads the firmware file from there.
+- `install_package` downloads libraries from `micropython.org` or the address you give
+  (for example GitHub).
 
 ## Contact
 

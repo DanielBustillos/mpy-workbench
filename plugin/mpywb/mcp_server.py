@@ -113,7 +113,8 @@ TOOLS = [
             "Which files are out of date: compares the project with the board by SHA-256. Without a path: lists files "
             "that differ, are only in the project or only on the board (rules from .mpyignore), and for each one which "
             "side changed since the last time they matched (changed in the project, changed on the board, both, "
-            "deleted on one side). With a path: the line diff between the board copy and the project file."
+            "deleted on one side); each board keeps its own record. With a path: the line diff between the board copy and "
+            "the project file; when both sides changed, what each side changed since the last sync, so the two can be merged."
         ),
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string", "description": "Project file to diff (optional)."},
@@ -205,6 +206,36 @@ TOOLS = [
         "annotations": {"destructiveHint": True, "openWorldHint": False},
     },
     {
+        "name": "firmware_info",
+        "description": (
+            "Read an ESP32 board's chip with esptool (family, model, flash size, PSRAM, USB) and say what runs on it now "
+            "and which MicroPython build from micropython.org fits it (newest stable, with its URL and flash address), plus "
+            "the other builds for that chip and doubts esptool can't settle (e.g. WROVER PSRAM). Only reads; the board "
+            "restarts. Works on boards that don't have MicroPython yet. Raspberry Pi Pico is not supported yet."
+        ),
+        "inputSchema": {"type": "object", "properties": {"port": PORT}},
+        "annotations": {"readOnlyHint": True, "openWorldHint": True},
+    },
+    {
+        "name": "install_firmware",
+        "description": (
+            "Put MicroPython on an ESP32 board (or update it): erases the whole flash and writes a build from "
+            "micropython.org. Without confirm it changes nothing and returns the plan (chip, build, what gets erased): "
+            "show it to the user and call again with confirm=true only after they agree. With confirm it copies the "
+            "board's files to .mpy-workbench/backups/ in the project, downloads and checks the image, erases, writes, "
+            "waits for MicroPython to answer and puts the files back. If esptool can't reach the board it says how to "
+            "put it in download mode (BOOT button). Raspberry Pi Pico is not supported yet."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "port": PORT,
+            "firmware": {"type": "string", "description": "Build to write, e.g. ESP32_GENERIC_S3-SPIRAM_OCT (default: the one firmware_info says fits)."},
+            "version": {"type": "string", "description": "MicroPython version, e.g. 1.28.0 (default: newest stable)."},
+            "confirm": {"type": "boolean", "description": "Really erase and write (default false: only the plan). Only after the user agreed."},
+            "keep_files": {"type": "boolean", "description": "Copy the board's files first and put them back after (default true)."},
+        }},
+        "annotations": {"destructiveHint": True, "openWorldHint": True},
+    },
+    {
         "name": "read_file",
         "description": "Read a text file from the board.",
         "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "File on the board, e.g. /main.py (the leading / is optional)."}, "port": PORT}, "required": ["path"]},
@@ -252,6 +283,13 @@ def call_tool(name, a):
         return tools.tool_hard_reset(port, float(a.get("seconds") or 3))
     if name == "rescue_board":
         return tools.tool_rescue(port, float(a.get("wait") or 20), a.get("disable_main") is not False)
+    if name == "firmware_info":
+        from . import firmware
+        return firmware.tool_firmware_info(port)
+    if name == "install_firmware":
+        from . import firmware
+        return firmware.tool_install_firmware(port, a.get("firmware") or None, a.get("version") or None,
+                                              a.get("confirm") is True, a.get("keep_files") is not False)
     raise KeyError(name)
 
 

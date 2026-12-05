@@ -138,8 +138,8 @@ export function childrenOf(
     const rel = prefix + name;
     const l = local.get(rel) ?? (isDir && hasUnder(local, rel) ? { isDir: true, size: 0, ignored: isIgnored(rel, true) } : undefined);
     const b = board?.get(rel) ?? (isDir && board && hasUnder(board, rel) ? { isDir: true, size: 0 } : undefined);
-    if (!l && b && isIgnored(rel, b.isDir)) continue;
-    const own = stateOf(l, b, !!board, uploaded(rel));
+    // Ignored files only on the board (e.g. data a program writes) are shown greyed: they can still be downloaded
+    const own = !l && b && isIgnored(rel, b.isDir) ? "ignored" : stateOf(l, b, !!board, uploaded(rel));
     const state = isDir ? folderState(descendantStates(rel, local, board, isIgnored, uploaded), own) : own;
     out.push({ rel, name, isDir, local: l, board: b, state });
   }
@@ -179,7 +179,8 @@ const WALK_MARK = "MPYWB_WALK";
 
 /**
  * MicroPython code that lists every file and folder under `root` on the board, one
- * per line: `MPYWB_WALK D <path>` or `MPYWB_WALK F <size> <path>`.
+ * per line: `MPYWB_WALK D <path>` or `MPYWB_WALK F <size> <path>`, then the board's
+ * unique id (`MPYWB_UID:<hex>`).
  */
 export function buildBoardWalkCode(root: string): string {
   const r = root === "/" ? "" : root.replace(/\/$/, "");
@@ -198,7 +199,27 @@ export function buildBoardWalkCode(root: string): string {
     ` _w(${JSON.stringify(r)})`,
     "except OSError:",
     " pass",
+    ...BOARD_ID_CODE,
   ].join("\n");
+}
+
+const ID_MARK = "MPYWB_UID";
+/** Prints the board's unique id, the same way the Claude plugin does (codegen.uid_code), so both keep one record per board. */
+const BOARD_ID_CODE = [
+  "try:",
+  " import machine, binascii",
+  ` print('${ID_MARK}:' + binascii.hexlify(machine.unique_id()).decode())`,
+  "except Exception:",
+  ` print('${ID_MARK}:unknown')`,
+];
+
+/** The board id printed by buildBoardWalkCode ("unknown" for a board without machine.unique_id), if any. */
+export function parseBoardId(stdout: string): string | undefined {
+  for (const raw of stdout.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith(ID_MARK + ":")) return line.slice(ID_MARK.length + 1).toLowerCase() || undefined;
+  }
+  return undefined;
 }
 
 /** Parses buildBoardWalkCode output into board paths (absolute) → entry. */
@@ -239,21 +260,28 @@ export interface SyncSummary {
   localOnly: string[];
   /** Different on the board and not just changed here: changed on the board, on both sides, or unknown. */
   differs: string[];
+  /** Only on the board and never synced (not ignored): usually written by a program there. */
+  boardOnly: string[];
 }
 
 /** Files (not folders) that need attention, by state. Ignored files are left out. */
 export function summarize(
   local: Map<string, LocalEntry>,
   board: Map<string, BoardEntry>,
-  uploaded: (rel: string) => LastSynced = () => undefined
+  uploaded: (rel: string) => LastSynced = () => undefined,
+  isIgnored: (rel: string, isDir: boolean) => boolean = () => false
 ): SyncSummary {
-  const out: SyncSummary = { modified: [], localOnly: [], differs: [] };
+  const out: SyncSummary = { modified: [], localOnly: [], differs: [], boardOnly: [] };
   for (const [rel, l] of local) {
     if (l.isDir || l.ignored) continue;
     const s = stateOf(l, board.get(rel), true, uploaded(rel));
     if (s === "modified") out.modified.push(rel);
     else if (s === "localOnly" || s === "deletedOnBoard") out.localOnly.push(rel);
     else if (s === "differs" || s === "boardChanged" || s === "bothChanged") out.differs.push(rel);
+  }
+  for (const [rel, b] of board) {
+    if (b.isDir || local.has(rel) || isIgnored(rel, false)) continue;
+    if (stateOf(undefined, b, true, uploaded(rel)) === "boardOnly") out.boardOnly.push(rel);
   }
   for (const k of Object.values(out)) k.sort();
   return out;

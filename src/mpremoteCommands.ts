@@ -273,42 +273,84 @@ export function forgetBoardSha(devicePath?: string): void {
 }
 
 /**
- * Where the hashes of what was uploaded are kept between VS Code sessions (the
- * workspace state). With them, a file changed while VS Code was closed still shows as
- * "changed here" (↑) instead of just "different" (≠). A stale entry is harmless: it
- * only counts when the board still has exactly that hash.
+ * Where the record of what each board and the project last held in common is kept
+ * between VS Code sessions (.mpy-workbench/synced.json, shared with the Claude plugin).
+ * With it, a file changed while VS Code was closed still shows which side changed. A
+ * stale entry is harmless: it only counts when the board still has exactly that hash.
+ * Each board (by its unique id) has its own record.
  */
 export interface BoardShaStore {
-  load(): Record<string, [string, number]> | undefined;
+  load(board: string | undefined): Record<string, [string, number]> | undefined;
   /** The changes since the last save, and every entry (for stores that keep the whole map). */
-  save(updates: Record<string, [string, number]>, removed: string[], all: Record<string, [string, number]>): void;
+  save(board: string, updates: Record<string, [string, number]>, removed: string[], all: Record<string, [string, number]>): void;
 }
 let boardShaStore: BoardShaStore | undefined;
 let boardShaSaveTimer: NodeJS.Timeout | undefined;
-export function setBoardShaStore(store: BoardShaStore | undefined): void {
+/** Unique id of the board the remembered hashes are about; undefined until a board is read. */
+let currentBoard: string | undefined;
+const boardChangeListeners: Array<(id: string) => void> = [];
+export function setBoardShaStore(store: BoardShaStore | undefined, board?: string): void {
   boardShaStore = store;
+  if (board) currentBoard = board;
   reloadBoardSha();
+}
+export function currentBoardId(): string | undefined { return currentBoard; }
+/** Called when a different board is identified (its record was loaded). */
+export function onBoardChanged(l: (id: string) => void): { dispose(): void } {
+  boardChangeListeners.push(l);
+  return { dispose: () => { const i = boardChangeListeners.indexOf(l); if (i >= 0) boardChangeListeners.splice(i, 1); } };
+}
+/**
+ * The board just read has this unique id. Another board than the one the remembered
+ * hashes are about: they are saved, then replaced by that board's own record. Changes
+ * made before any board was identified count for this one.
+ */
+export function setCurrentBoard(id: string): void {
+  if (!id || id === currentBoard) return;
+  const keep = currentBoard === undefined ? { ...unsavedSha } : {};
+  if (currentBoard !== undefined) {
+    flushBoardShaSave();
+    unsavedRemoved = [];
+  }
+  unsavedSha = {};
+  boardSha.clear(); boardSize.clear(); boardPaths.clear();
+  currentBoard = id;
+  reloadBoardSha();
+  for (const [k, [sha, size]] of Object.entries(keep)) {
+    boardSha.set(k, sha);
+    if (size >= 0) boardSize.set(k, size);
+    unsavedSha[k] = [sha, size];
+  }
+  if (Object.keys(keep).length) saveBoardSha();
+  for (const l of boardChangeListeners) { try { l(id); } catch { /* ignore */ } }
 }
 /**
  * Takes the stored record again (the Claude plugin may have written it): its entries
  * replace what this session remembered, except changes not saved yet.
  */
 export function reloadBoardSha(): void {
-  for (const [k, [sha, size]] of Object.entries(boardShaStore?.load() ?? {})) {
+  for (const [k, [sha, size]] of Object.entries(boardShaStore?.load(currentBoard) ?? {})) {
     if (unsavedSha[k]) continue;
     boardSha.set(k, sha);
     if (size >= 0) boardSize.set(k, size); else boardSize.delete(k);
   }
 }
+function flushBoardShaSave(): void {
+  if (boardShaSaveTimer) { clearTimeout(boardShaSaveTimer); boardShaSaveTimer = undefined; }
+  if (!boardShaStore || currentBoard === undefined) return;
+  if (Object.keys(unsavedSha).length === 0 && unsavedRemoved.length === 0) return;
+  const updates = unsavedSha, removed = unsavedRemoved;
+  unsavedSha = {}; unsavedRemoved = [];
+  const all: Record<string, [string, number]> = {};
+  for (const [k, v] of boardSha) all[k] = [v, boardSize.get(k) ?? -1];
+  try { boardShaStore.save(currentBoard, updates, removed, all); } catch { /* only costs a ↑ shown as ≠ */ }
+}
 function saveBoardSha(): void {
-  if (!boardShaStore || boardShaSaveTimer) return;
+  // Until a board is identified the changes wait (they count for the first board read)
+  if (!boardShaStore || boardShaSaveTimer || currentBoard === undefined) return;
   boardShaSaveTimer = setTimeout(() => {
     boardShaSaveTimer = undefined;
-    const updates = unsavedSha, removed = unsavedRemoved;
-    unsavedSha = {}; unsavedRemoved = [];
-    const all: Record<string, [string, number]> = {};
-    for (const [k, v] of boardSha) all[k] = [v, boardSize.get(k) ?? -1];
-    try { boardShaStore?.save(updates, removed, all); } catch { /* only costs a ↑ shown as ≠ */ }
+    flushBoardShaSave();
   }, 500);
 }
 
