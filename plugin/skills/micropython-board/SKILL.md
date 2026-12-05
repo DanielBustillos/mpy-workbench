@@ -41,9 +41,12 @@ program can hold the port, so it fights with these tools and ends the live log.
 
 - In a MicroPython project (`.mpy-workbench/` or `.mpyignore` present) every file you write or
   edit is uploaded right away by a hook; its note tells you if an upload failed.
-- `diff` shows what differs between the project and the board (with a path: a line diff).
+- `diff` shows which files are out of date and which side changed since they last matched (with
+  a path: a line diff).
 - `sync` uploads everything that differs. Use `dry_run` first; only use `delete` after the user
-  agrees, since it removes files that are only on the board.
+  agrees, since it removes files that are only on the board. A file `diff` says was changed on the
+  board would be overwritten: show the user its line diff first, and `download_file` it if they
+  want to keep the board's version.
 
 ## Good to know
 

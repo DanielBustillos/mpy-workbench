@@ -12,7 +12,7 @@ import re
 import time
 
 from . import deps
-from .codegen import (clean_traceback, hashes_code, info_code, make_dirs_code, parse_hashes, parse_info,
+from .codegen import (clean_traceback, hashes_code, state_code, info_code, make_dirs_code, parse_hashes, parse_info,
                       parse_walk, split_raw_output, walk_code)
 
 # USB vendor IDs of boards and USB-serial chips MicroPython boards use
@@ -477,6 +477,12 @@ class Board:
         for i in range(0, len(paths), batch):
             out.update(parse_hashes(self.run(hashes_code(paths[i:i + batch]), timeout=60, stop_at_timeout=True)["output"]))
         return out
+
+    def state(self, want, walk_root=None):
+        """(files {path: size}, folders, hashes) in one exec; see codegen.state_code."""
+        out = self.run(state_code(want, walk_root), timeout=120, stop_at_timeout=True)["output"]
+        files, dirs = parse_walk(out) if walk_root is not None else ({}, set())
+        return files, dirs, parse_hashes(out)
 
     def delete(self, path):
         self._raw()

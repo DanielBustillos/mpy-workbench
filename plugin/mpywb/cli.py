@@ -58,6 +58,7 @@ def main(argv=None):
     p.add_argument("path")
     p = sub.add_parser("diff")
     p.add_argument("path", nargs="?")
+    p.add_argument("--exact", action="store_true", help="read every board file (catches same-size edits made on the board)")
     p = sub.add_parser("sync")
     p.add_argument("--delete", action="store_true", help="also delete board files that are not in the project")
     p.add_argument("--dry-run", action="store_true", help="only say what would change")
@@ -122,7 +123,7 @@ def main(argv=None):
         elif a.cmd == "put":
             text = tools.tool_upload(a.path, a.port, a.device_path)
         elif a.cmd == "diff":
-            text = tools.tool_diff(a.path, a.port)
+            text = tools.tool_diff(a.path, a.port, a.exact)
         elif a.cmd == "sync":
             text = tools.tool_sync(a.port, a.delete, a.dry_run)
         elif a.cmd == "mip":

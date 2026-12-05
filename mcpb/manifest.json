@@ -73,7 +73,7 @@
     },
     {
       "name": "diff",
-      "description": "Compare the project with the board."
+      "description": "Which files are out of date: compares the project with the board and says which side changed since they last matched (or the line diff of one file)."
     },
     {
       "name": "sync",

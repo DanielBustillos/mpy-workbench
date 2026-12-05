@@ -177,8 +177,81 @@ def hashes_code(paths):
     ])
 
 
+def state_code(want, walk_root=None):
+    """One exec for comparing: the SHA-256 of each board file in `want` ({path: [sizes]}),
+    but only when its size is one of those sizes (any other size cannot match, so the
+    file is not read: MPYWB_HASH:~<size>:<path>). With walk_root it also lists every
+    file under it like walk_code, hashing the wanted ones on the way."""
+    hm = py_str(HASH_MARK)
+    lines = [
+        "import os",
+        "try:",
+        " import hashlib, binascii",
+        " hashlib.sha256",
+        "except (ImportError, AttributeError):",
+        " hashlib = None",
+        "_W = %r" % {str(p): sorted(set(int(s) for s in sizes)) for p, sizes in want.items()},
+        "_B = bytearray(4096)",
+        "_V = memoryview(_B)",
+        "def _h(p, s):",
+        " if s not in _W[p]:",
+        "  print(%s + ':~' + str(s) + ':' + p)" % hm,
+        "  return",
+        " if hashlib is None:",
+        "  print(%s + ':nohash:' + p)" % hm,
+        "  return",
+        " h = hashlib.sha256()",
+        " with open(p, 'rb') as f:",
+        "  while True:",
+        "   n = f.readinto(_B)",
+        "   if not n: break",
+        "   h.update(_V[:n])",
+        " print(%s + ':' + binascii.hexlify(h.digest()).decode() + ':' + p)" % hm,
+    ]
+    if walk_root is not None:
+        r = "" if walk_root in ("", "/") else "/" + walk_root.strip("/")
+        lines += [
+            "def _w(p):",
+            " for e in os.ilistdir(p or '/'):",
+            "  f = p + '/' + e[0]",
+            "  if e[1] & 0x4000:",
+            "   print(%s + ' D ' + f)" % py_str(WALK_MARK),
+            "   _w(f)",
+            "  else:",
+            "   s = e[3] if len(e) > 3 and e[3] >= 0 else os.stat(f)[6]",
+            "   print(%s + ' F ' + str(s) + ' ' + f)" % py_str(WALK_MARK),
+            "   if f in _W:",
+            "    _h(f, s)",
+            "try:",
+            " _w(%s)" % py_str(r),
+            "except OSError:",
+            " pass",
+        ]
+    else:
+        # sizes from listing each folder once: on littlefs that is cheaper than os.stat per file
+        lines += [
+            "_D = {}",
+            "for _p in _W:",
+            " _d, _, _n = _p.rpartition('/')",
+            " _D.setdefault(_d, []).append(_n)",
+            "for _d in _D:",
+            " try:",
+            "  _S = {e[0]: (e[3] if len(e) > 3 and e[3] >= 0 else -1) for e in os.ilistdir(_d or '/') if not e[1] & 0x4000}",
+            " except OSError:",
+            "  _S = {}",
+            " for _n in _D[_d]:",
+            "  _p = _d + '/' + _n",
+            "  if _n not in _S:",
+            "   print(%s + ':missing:' + _p)" % hm,
+            "  else:",
+            "   _h(_p, _S[_n] if _S[_n] >= 0 else os.stat(_p)[6])",
+        ]
+    return "\n".join(lines)
+
+
 def parse_hashes(out):
-    """{board path: sha256 hex, None (missing) or "" (board can't hash)}."""
+    """{board path: sha256 hex, None (missing), "" (board can't hash) or "~<size>"
+    (not hashed: its size already shows it differs)}."""
     result = {}
     for line in out.splitlines():
         line = line.rstrip("\r")

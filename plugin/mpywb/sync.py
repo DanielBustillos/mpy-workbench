@@ -99,3 +99,73 @@ def compare(local_hashes, board_hashes, board_files, ignored=lambda rel, is_dir=
     for k in res:
         res[k].sort()
     return res
+
+
+# What the board and the project held the last time they matched, so a file that now
+# differs can be told apart: changed in the project, changed on the board, or both.
+SYNCED_FILE = os.path.join(".mpy-workbench", "synced.json")
+
+
+def load_synced(project):
+    """{board path: [sha256, size]} of each file the last time the board and the project had the same bytes."""
+    import json
+
+    try:
+        with open(os.path.join(project, SYNCED_FILE), encoding="utf-8") as f:
+            data = json.load(f)
+        return {k: [v[0], int(v[1])] for k, v in data.items()
+                if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) and isinstance(v[1], int)}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def save_synced(project, updates=None, removed=()):
+    """Records files that now match ({board path: [sha256, size]}) and forgets removed ones. Never raises."""
+    import json
+
+    data = load_synced(project)
+    new = dict(data)
+    new.update(updates or {})
+    for path in removed:
+        new.pop(path, None)
+    if new == data:
+        return
+    path = os.path.join(project, SYNCED_FILE)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(new, f, separators=(",", ":"), sort_keys=True)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def changes(c, local_hashes, board_hashes, synced):
+    """Which side changed since the last sync, for each file compare() did not find the same.
+    Returns {rel: reason}; reason is one of:
+      project_changed  the project copy changed, the board still has the last synced copy
+      board_changed    the board copy changed, the project still has the last synced copy
+      both_changed     both changed since the last sync
+      no_record        differs, but no earlier sync from this project is known
+      new_in_project   only in the project and never synced: new
+      deleted_on_board only in the project, but it was synced before: deleted from the board
+      new_on_board     only on the board and never synced from this project
+      deleted_in_project only on the board, but it was synced before: deleted from the project"""
+    out = {}
+    for rel in c["differs"]:
+        last = synced.get("/" + rel)
+        local, board = local_hashes.get(rel), board_hashes.get("/" + rel)
+        if not last:
+            out[rel] = "no_record"
+        elif board == last:
+            out[rel] = "project_changed"
+        elif local == last:
+            out[rel] = "board_changed"
+        else:
+            out[rel] = "both_changed"
+    for rel in c["local_only"]:
+        out[rel] = "deleted_on_board" if ("/" + rel) in synced else "new_in_project"
+    for rel in c["board_only"]:
+        out[rel] = "deleted_in_project" if ("/" + rel) in synced else "new_on_board"
+    return out

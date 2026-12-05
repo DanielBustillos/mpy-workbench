@@ -33,7 +33,7 @@ your project folder and click **Install**. Then ask Claude, for example, "blink 
 | `run_code` | Runs a few lines, like the REPL |
 | `read_output` / `stop` | Reads what a program that keeps running printed, or stops it |
 | `upload` | Uploads a file or folder; only what changed, checked by SHA-256 |
-| `sync` / `diff` | Makes the board match the project folder, or shows what differs (with a line diff for one file) |
+| `sync` / `diff` | Makes the board match the project folder, or shows which files are out of date and which side changed since they last matched (with a line diff for one file) |
 | `list_files` / `read_file` | Looks at the board's files |
 | `board_info` / `list_ports` | Chip, MicroPython version, memory, ports |
 | `soft_reset` / `hard_reset` | Clears memory and imported modules, or restarts the board completely and shows its boot output |

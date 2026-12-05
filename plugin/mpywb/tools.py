@@ -181,13 +181,16 @@ def tool_run_file(path, port=None, timeout=10.0, stop_at_timeout=False, device_p
             for rel in todo:
                 if files[rel] == local and dev != "/" + rel:
                     continue  # uploaded to its device_path below
-                if b.put(files[rel], "/" + rel, board_hashes.get("/" + rel)) == "uploaded":
+                if _put(b, files[rel], "/" + rel, board_hashes.get("/" + rel)) == "uploaded":
                     uploaded.append("/" + rel)
+                    if c["why"].get(rel) in ("board_changed", "both_changed"):
+                        notes.append("/%s had been changed on the board since the last sync; the project copy "
+                                     "replaced it" % rel)
         else:
             errors, notes = check_syntax({trace: local})
             if errors:
                 _refuse_syntax(errors)
-        if dev not in uploaded and b.put(local, dev, known.get(dev, False)) == "uploaded":
+        if dev not in uploaded and _put(b, local, dev, known.get(dev, False)) == "uploaded":
             uploaded.append(dev)
         r = b.run(run_file_code(dev, trace, fresh), timeout=timeout, stop_at_timeout=stop_at_timeout)
         if r["still_running"]:
@@ -287,7 +290,7 @@ def tool_upload(path, port=None, device_path=None):
     with open_board(port) as b:
         b.stop()
         for f, dev in pairs:
-            lines.append("%-9s %s" % (b.put(f, dev), dev))
+            lines.append("%-9s %s" % (_put(b, f, dev), dev))
     if not lines:
         return "Nothing to upload in %s." % local
     warn = "".join("\nWarning: " + n for n in notes)
@@ -332,6 +335,8 @@ def tool_delete(path, port=None, recursive=False):
         raise BoardError("%s is a folder with %d entries in it; nothing was deleted. Pass recursive=true to delete "
                          "it with everything inside (ask the user first)." % (dev, n[0]))
     files, folders = n
+    known = sync.load_synced(project_dir())
+    _remember(removed=[k for k in known if k == dev or k.startswith(dev + "/")])
     if folders:
         return "Deleted the folder %s from %s (%d files, %d folders)." % (dev, port, files, folders)
     return "Deleted %s from %s." % (dev, port)
@@ -354,6 +359,8 @@ def tool_download(path, local=None, port=None, overwrite=False):
         with open(dest, "rb") as f:
             old = f.read()
         if old == data:
+            if project_relative(dest) == dev.lstrip("/"):
+                _remember([(dest, dev)])
             return "%s is already in the project as %s (same %d bytes)." % (dev, shown, len(data))
         if not overwrite:
             raise BoardError("%s already exists in the project and differs from the board copy; nothing was written. "
@@ -361,6 +368,8 @@ def tool_download(path, local=None, port=None, overwrite=False):
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
     with open(dest, "wb") as f:
         f.write(data)
+    if project_relative(dest) == dev.lstrip("/"):
+        _remember([(dest, dev)])
     return "Downloaded %s from %s to %s (%d bytes, sha256 %s)." % (
         dev, port, shown, len(data), hashlib.sha256(data).hexdigest()[:12])
 
@@ -472,45 +481,97 @@ def tool_rescue(port=None, wait=20.0, disable_main=True):
     return "The board on %s is at the REPL (%s). There is no /main.py on it." % (port, how)
 
 
-def _project_state(b, board_only=True):
+def _remember(pairs=(), removed=()):
+    """Notes that each (local file, board path) now has the same bytes on both sides."""
+    project = project_dir()
+    updates = {}
+    for local, dev in pairs:
+        try:
+            updates[dev] = [sync.file_sha256(local), os.path.getsize(local)]
+        except OSError:
+            pass
+    sync.save_synced(project, updates, removed)
+
+
+def _put(b, local, dev, board_sha=False):
+    state = b.put(local, dev, board_sha)
+    if project_relative(local) == dev.lstrip("/"):
+        _remember([(local, dev)])
+    return state
+
+
+def _project_state(b, board_only=True, exact=False):
     """Compares the project with the board: (comparison, local {rel: abs}, board hashes).
     board_only=False skips listing the whole board (faster): files only on the board
-    are then not reported."""
+    are then not reported.
+    Opening a file on a board's flash costs ~25 ms, so by default (exact=False) a board
+    file whose size is still the one it had at the last sync is taken to be unchanged and
+    is not read (a same-size edit made on the board itself is then missed). exact=True
+    reads every file whose size could match."""
     project = project_dir()
     ignored = sync.load_ignore(project)
     files = sync.local_files(project, ignored)
     local_hashes = {rel: sync.file_sha256(p) for rel, p in files.items()}
-    if board_only:
-        board_files, _ = b.walk("/")
-        board_hashes = b.hashes(["/" + rel for rel in files if "/" + rel in board_files])
-    else:
-        board_files = {}
-        board_hashes = b.hashes(["/" + rel for rel in files])  # None for the missing ones
+    sizes = {rel: os.path.getsize(p) for rel, p in files.items()}
+    synced = sync.load_synced(project)
+    # the board only reads a file whose size could match: the project's or the last synced one
+    want = {}
     for rel in files:
-        board_hashes.setdefault("/" + rel, None)
-    return sync.compare(local_hashes, board_hashes, board_files, ignored), files, board_hashes
+        last = synced.get("/" + rel)
+        if not last:
+            want["/" + rel] = [sizes[rel]]
+        elif exact:
+            want["/" + rel] = [sizes[rel], last[1]]
+        else:
+            want["/" + rel] = [] if sizes[rel] == last[1] else [sizes[rel]]
+    board_files, _, board_hashes = b.state(want, "/" if board_only else None)
+    for rel in files:
+        dev = "/" + rel
+        board_hashes.setdefault(dev, None)
+        last = synced.get(dev)
+        if not exact and last and board_hashes[dev] == "~%d" % last[1]:
+            board_hashes[dev] = last[0]  # same size as at the last sync: taken as unchanged
+    c = sync.compare(local_hashes, board_hashes, board_files, ignored)
+    c["why"] = sync.changes(c, local_hashes, board_hashes, {k: v[0] for k, v in synced.items()})
+    sync.save_synced(project, {"/" + rel: [local_hashes[rel], sizes[rel]] for rel in c["same"]})
+    return c, files, board_hashes
+
+
+_WHY = {
+    "project_changed": "changed in the project since the last sync; the board copy is out of date",
+    "board_changed": "changed ON THE BOARD since the last sync; the project copy is out of date",
+    "both_changed": "changed on both sides since the last sync",
+    "no_record": "differs; no earlier sync from this project, so which is newer is unknown",
+    "new_in_project": "only in the project (new)",
+    "deleted_on_board": "only in the project; it was on the board at the last sync, so it was deleted there",
+    "new_on_board": "only on the board",
+    "deleted_in_project": "only on the board; it was in the project at the last sync, so it was deleted from the project",
+}
 
 
 def _summary(c):
     lines = []
-    for key, label in (("differs", "≠ different on the board"), ("local_only", "↑ only in the project"),
-                       ("board_only", "↓ only on the board"), ("unknown", "? board can't hash (no hashlib)")):
+    why = c.get("why", {})
+    for key, mark in (("differs", "≠"), ("local_only", "↑"), ("board_only", "↓"), ("unknown", "?")):
         for rel in c[key]:
-            lines.append("%s  %s" % (label.split(" ", 1)[0], rel))
+            reason = _WHY.get(why.get(rel), "board can't hash (no hashlib)" if key == "unknown" else "")
+            lines.append("%s  %s%s" % (mark, rel, "  — " + reason if reason else ""))
     head = "%d same, %d different, %d only in the project, %d only on the board" % (
         len(c["same"]), len(c["differs"]), len(c["local_only"]), len(c["board_only"]))
     return head + ("\n" + "\n".join(lines) if lines else "")
 
 
-def tool_diff(path=None, port=None):
+def tool_diff(path=None, port=None, exact=False):
     """Without a path: which project files differ from the board. With a path: the
     line diff between the board copy and the project file."""
     port = pick_port(port)
     with open_board(port) as b:
         b.stop()
         if not path:
-            c, _, _ = _project_state(b)
-            return "Project %s vs board (%s); ignore rules: .mpyignore\n%s" % (project_dir(), port, _summary(c))
+            c, _, _ = _project_state(b, exact=exact)
+            how = ("every file read" if exact else "board files still the size they had at the last sync are taken "
+                   "as unchanged; exact=true reads them all")
+            return "Project %s vs board (%s; %s); ignore rules: .mpyignore\n%s" % (project_dir(), port, how, _summary(c))
         local = local_path(path)
         dev = device_path_for(local)
         try:
@@ -535,7 +596,7 @@ def tool_sync(port=None, delete=False, dry_run=False):
     port = pick_port(port)
     with open_board(port) as b:
         b.stop()
-        c, files, board_hashes = _project_state(b)
+        c, files, board_hashes = _project_state(b, exact=True)
         todo = c["differs"] + c["local_only"]
         removed = c["board_only"] if delete else []
         errors, notes = check_syntax({rel: files[rel] for rel in todo})
@@ -546,10 +607,14 @@ def tool_sync(port=None, delete=False, dry_run=False):
             _refuse_syntax(errors)
         lines = []
         for rel in todo:
-            lines.append("%-9s /%s" % (b.put(files[rel], "/" + rel, board_hashes.get("/" + rel)), rel))
+            state = _put(b, files[rel], "/" + rel, board_hashes.get("/" + rel))
+            replaced = c["why"].get(rel) in ("board_changed", "both_changed") and state == "uploaded"
+            lines.append("%-9s /%s%s" % (state, rel, "  (replaced changes made on the board)" if replaced else ""))
         for rel in removed:
             b.delete("/" + rel)
             lines.append("deleted   /%s" % rel)
+        if removed:
+            _remember(removed=["/" + rel for rel in removed])
     kept = "" if delete or not c["board_only"] else "\nOnly on the board (kept; delete=true removes them): " + ", ".join(c["board_only"])
     kept += "".join("\nWarning: " + n for n in notes)
     if not lines:
@@ -596,7 +661,7 @@ def hook_upload(event):
     try:
         with open_board(port, wait=3) as b:
             b.stop()
-            state = b.put(local, "/" + rel)
+            state = _put(b, local, "/" + rel)
     except BoardError as e:
         return "Auto-upload: %s was NOT uploaded to the board: %s" % (rel, e)
     if state == "unchanged":

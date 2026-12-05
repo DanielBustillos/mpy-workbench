@@ -110,10 +110,15 @@ TOOLS = [
     {
         "name": "diff",
         "description": (
-            "Compare the project with the board. Without a path: lists files that differ, are only in the project "
-            "or only on the board (rules from .mpyignore). With a path: the line diff between the board copy and the project file."
+            "Which files are out of date: compares the project with the board by SHA-256. Without a path: lists files "
+            "that differ, are only in the project or only on the board (rules from .mpyignore), and for each one which "
+            "side changed since the last time they matched (changed in the project, changed on the board, both, "
+            "deleted on one side). With a path: the line diff between the board copy and the project file."
         ),
-        "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "Project file to diff (optional)."}, "port": PORT}},
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "Project file to diff (optional)."},
+            "exact": {"type": "boolean", "description": "Read every board file instead of trusting files whose size is unchanged since the last sync (slower: ~25 ms per file; catches same-size edits made on the board)."},
+            "port": PORT}},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
     {
@@ -231,7 +236,7 @@ def call_tool(name, a):
     if name == "list_files":
         return tools.tool_list_files(a.get("path") or "/", port)
     if name == "diff":
-        return tools.tool_diff(a.get("path") or None, port)
+        return tools.tool_diff(a.get("path") or None, port, bool(a.get("exact")))
     if name == "sync":
         return tools.tool_sync(port, bool(a.get("delete")), bool(a.get("dry_run")))
     if name == "read_file":

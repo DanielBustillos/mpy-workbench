@@ -216,6 +216,24 @@ class SyncTest(unittest.TestCase):
             self.assertEqual(got[f], hashlib.sha256(b"print(1)\n").hexdigest())
             self.assertIsNone(got[missing])
 
+    def test_state_code_reads_only_files_whose_size_could_match(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as d:
+            base = d.replace(os.sep, "/")
+            data = bytes(range(256)) * 40  # bigger than one read
+            for name, body in (("a.py", data), ("b.py", b"12345")):
+                with open(os.path.join(d, name), "wb") as fh:
+                    fh.write(body)
+            want = {base + "/a.py": [len(data)], base + "/b.py": [3, 4], base + "/nope.py": [1]}
+            shim = ("import os\nos.ilistdir = lambda p: [(n, 0x4000 if os.path.isdir(os.path.join(p, n)) else 0x8000, 0, "
+                    "os.path.getsize(os.path.join(p, n))) for n in os.listdir(p)]\n")
+            r = subprocess.run([sys.executable, "-c", shim + codegen.state_code(want)], capture_output=True, text=True)
+            self.assertEqual(r.stderr, "")
+            got = codegen.parse_hashes(r.stdout)
+            self.assertEqual(got[base + "/a.py"], hashlib.sha256(data).hexdigest())
+            self.assertEqual(got[base + "/b.py"], "~5", "a different size is not hashed")
+            self.assertIsNone(got[base + "/nope.py"])
+
     def test_parse_walk(self):
         out = "noise\r\nMPYWB_WALK D /lib\r\nMPYWB_WALK F 12 /lib/a b.py\nMPYWB_WALK F 3 /main.py\n"
         self.assertEqual(codegen.parse_walk(out), ({"/lib/a b.py": 12, "/main.py": 3}, {"/lib"}))
@@ -466,6 +484,9 @@ class LiveOutputTest(unittest.TestCase):
             def hashes(self, paths):
                 return {}
 
+            def state(self, want, walk_root=None):
+                return {}, set(), {}
+
             def put(self, local, dev, board_sha=False):
                 return "unchanged"
 
@@ -592,6 +613,18 @@ class _MemBoard:
         self.files[dev] = data
         self.written.append(dev)
         return "uploaded"
+
+    def read_bytes(self, path):
+        return self.files[path]
+
+    def state(self, want, walk_root=None):
+        hashes = {}
+        for p, sizes in want.items():
+            if p in self.files:
+                d = self.files[p]
+                hashes[p] = self._sha(d) if len(d) in sizes else "~%d" % len(d)
+        files = {p: len(d) for p, d in self.files.items()} if walk_root is not None else {}
+        return files, set(), hashes
 
     def run(self, code, timeout, stop_at_timeout):
         self.ran.append(code)
@@ -852,6 +885,96 @@ class PortLockTest(unittest.TestCase):
             self.assertNotIn("/dev/fakeM", self.portlock._held, "released when opening fails")
         finally:
             tools.Board = real
+
+
+class OutOfDateTest(unittest.TestCase):
+    """diff says which side changed since the board and the project last matched."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.project = os.path.join(self.tmp.name, "proj")
+        os.makedirs(self.project)
+        self.env = _Env(HOME=self.tmp.name, USERPROFILE=self.tmp.name, CLAUDE_PROJECT_DIR=self.project,
+                        MPYWB_USE_LINK="0", MPYWB_SYNTAX_CHECK="0")
+        self.env.__enter__()
+        self.board = _MemBoard()
+        self.real_board = tools.Board
+        tools.Board = lambda port, *a, **k: self.board
+
+    def tearDown(self):
+        tools.Board = self.real_board
+        self.env.__exit__()
+        self.tmp.cleanup()
+
+    def write(self, rel, data):
+        with open(os.path.join(self.project, rel), "wb") as f:
+            f.write(data)
+
+    def line(self, text, name):
+        return [l for l in text.splitlines() if " %s " % name in l + " "][0]
+
+    def test_each_file_says_which_side_changed(self):
+        for name in "abcde":
+            self.write(name + ".py", b"v1")
+        self.write("x.py", b"same")
+        self.board.files["/x.py"] = b"other"  # differed before any sync: no record
+        self.assertIn("no earlier sync", self.line(tools.tool_diff(port="/dev/fakeD"), "x.py"))
+        tools.tool_sync("/dev/fakeD")  # everything matches now and is remembered
+        self.write("a.py", b"v2")                      # changed in the project
+        self.board.files["/b.py"] = b"board edit"      # changed on the board
+        self.write("c.py", b"v2")
+        self.board.files["/c.py"] = b"board edit"      # both
+        del self.board.files["/d.py"]                  # deleted on the board
+        os.remove(os.path.join(self.project, "e.py"))  # deleted in the project
+        self.board.files["/log.csv"] = b"1,2"          # made on the board
+        self.write("new.py", b"n")                     # made in the project
+        text = tools.tool_diff(port="/dev/fakeD")
+        self.assertIn("board copy is out of date", self.line(text, "a.py"))
+        self.assertIn("project copy is out of date", self.line(text, "b.py"))
+        self.assertIn("both sides", self.line(text, "c.py"))
+        self.assertIn("deleted there", self.line(text, "d.py"))
+        self.assertIn("deleted from the project", self.line(text, "e.py"))
+        self.assertEqual(self.line(text, "log.csv").strip(), "↓  log.csv  — only on the board")
+        self.assertIn("(new)", self.line(text, "new.py"))
+        self.assertNotIn("x.py", text, "x.py matches since the sync")
+        out = tools.tool_sync("/dev/fakeD")
+        self.assertIn("/b.py  (replaced changes made on the board)", out)
+        self.assertNotIn("a.py  (replaced", out)
+        self.assertIn("already matches", tools.tool_sync("/dev/fakeD"))
+
+    def test_unchanged_sizes_are_not_read_unless_exact(self):
+        self.write("cfg.py", b"A=1")
+        tools.tool_sync("/dev/fakeD")
+        asked = []
+        real = self.board.state
+        self.board.state = lambda want, walk_root=None: asked.append(want) or real(want, walk_root)
+        self.board.files["/cfg.py"] = b"A=2"  # same size, edited on the board
+        self.assertIn("0 different", tools.tool_diff(port="/dev/fakeD"))
+        self.assertEqual(asked[-1], {"/cfg.py": []}, "nothing read from the board")
+        self.assertIn("project copy is out of date", tools.tool_diff(port="/dev/fakeD", exact=True))
+        self.assertIn("replaced changes made on the board", tools.tool_sync("/dev/fakeD"), "sync always reads")
+
+    def test_a_download_counts_as_a_sync(self):
+        self.board.files["/cfg.py"] = b"x=1"
+        tools.tool_download("/cfg.py", port="/dev/fakeD")
+        self.board.files["/cfg.py"] = b"x=22"
+        self.assertIn("project copy is out of date", tools.tool_diff(port="/dev/fakeD"))
+
+    def test_run_file_warns_when_it_replaces_a_board_edit(self):
+        self.write("main.py", b"import lib\n")
+        self.write("lib.py", b"A=1\n")
+        tools.tool_sync("/dev/fakeD")
+        self.board.files["/lib.py"] = b"A=22\n"
+        text, r = tools.tool_run_file("main.py", "/dev/fakeD", 1)
+        self.assertIn("/lib.py had been changed on the board", text)
+
+    def test_a_broken_record_is_ignored(self):
+        os.makedirs(os.path.join(self.project, ".mpy-workbench"))
+        with open(os.path.join(self.project, ".mpy-workbench", "synced.json"), "w") as f:
+            f.write("{not json")
+        self.write("a.py", b"1")
+        self.board.files["/a.py"] = b"2"
+        self.assertIn("no earlier sync", tools.tool_diff(port="/dev/fakeD"))
 
 
 class _FsBoard(_MemBoard):

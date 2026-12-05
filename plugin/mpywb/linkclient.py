@@ -15,7 +15,7 @@ import socket
 import threading
 import time
 
-from .codegen import hashes_code, info_code, make_dirs_code, parse_hashes, parse_info, parse_walk, walk_code, clean_traceback
+from .codegen import state_code, hashes_code, info_code, make_dirs_code, parse_hashes, parse_info, parse_walk, walk_code, clean_traceback
 
 MAX_OUTPUT = 64 * 1024
 
@@ -233,6 +233,11 @@ class LinkBoard:
 
     def walk(self, root="/"):
         return parse_walk(self.exec_quiet(walk_code(root)))
+
+    def state(self, want, walk_root=None):
+        out = self.exec_quiet(state_code(want, walk_root))
+        files, dirs = parse_walk(out) if walk_root is not None else ({}, set())
+        return files, dirs, parse_hashes(out)
 
     def put(self, local_path, device_path, board_sha=False):
         from .board import BoardError
