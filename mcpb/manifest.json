@@ -82,6 +82,26 @@
     {
       "name": "read_file",
       "description": "Read a text file from the board."
+    },
+    {
+      "name": "install_package",
+      "description": "Install MicroPython libraries on the board with mip (micropython-lib packages, github:org/repo or URLs)."
+    },
+    {
+      "name": "delete_file",
+      "description": "Delete one file or folder on the board."
+    },
+    {
+      "name": "download_file",
+      "description": "Copy a file from the board into the project."
+    },
+    {
+      "name": "hard_reset",
+      "description": "Restart the board completely (machine.reset()) and show its boot output."
+    },
+    {
+      "name": "rescue_board",
+      "description": "Get back a board a program has taken over and rename /main.py so it starts at the REPL."
     }
   ],
   "user_config": {

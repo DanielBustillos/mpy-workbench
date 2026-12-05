@@ -10,7 +10,7 @@ import os
 import warnings
 
 from . import follow, portlock, sync
-from .board import Board, BoardError, list_ports, pick_port
+from .board import Board, BoardError, catch_repl, list_ports, pick_port, port_exists
 from .linkclient import LinkBoard, find_link
 
 SKIP_DIRS = {".git", ".hg", ".svn", "__pycache__", "node_modules", ".venv", "venv", ".vscode", ".idea", ".mpy-workbench", ".claude"}
@@ -221,8 +221,9 @@ def _keep_following(b, port, dev, r):
         r.update(output=r["output"] + ended[0], error=ended[1], still_running=False, finished=True)
         return None
     shown = follow.display_path(log, project_dir())
-    return ("its output keeps going live to %s; the user can watch it with: %s ; read_output returns what is "
-            "new, stop ends it. Don't open the port with mpremote or a serial monitor: that stops the live log"
+    return ("its output keeps going live to %s; show it to the user by running this in a terminal they can see "
+            "(if you have a tool for that), else give them the command: %s ; read_output returns what is new, stop "
+            "ends it. Don't open the port with mpremote or a serial monitor: that stops the live log"
             % (shown, follow.watch_command(log)))
 
 
@@ -306,6 +307,169 @@ def tool_read_file(path, port=None):
     port = pick_port(port)
     with open_board(port) as b:
         return b.read_text(path)
+
+
+def _board_path(path):
+    path = (path or "").strip()
+    if not path.startswith("/"):
+        path = "/" + path
+    return path.rstrip("/") or "/"
+
+
+def tool_delete(path, port=None, recursive=False):
+    from .codegen import parse_remove, remove_code
+
+    dev = _board_path(path)
+    if dev == "/":
+        raise BoardError("Refusing to delete the whole board (/). Name a file or folder.")
+    port = pick_port(port)
+    with open_board(port) as b:
+        b.stop()
+        state, n = parse_remove(b.exec_quiet(remove_code(dev, recursive)))
+    if state == "missing":
+        raise BoardError("No such file or folder on the board: %s" % dev)
+    if state == "notempty":
+        raise BoardError("%s is a folder with %d entries in it; nothing was deleted. Pass recursive=true to delete "
+                         "it with everything inside (ask the user first)." % (dev, n[0]))
+    files, folders = n
+    if folders:
+        return "Deleted the folder %s from %s (%d files, %d folders)." % (dev, port, files, folders)
+    return "Deleted %s from %s." % (dev, port)
+
+
+def tool_download(path, local=None, port=None, overwrite=False):
+    """Copies a board file into the project (same path as on the board unless `local`)."""
+    import hashlib
+
+    dev = _board_path(path)
+    dest = local_path(local or dev.lstrip("/"))
+    if os.path.isdir(dest):
+        dest = os.path.join(dest, dev.rsplit("/", 1)[-1])
+    port = pick_port(port)
+    with open_board(port) as b:
+        b.stop()
+        data = b.read_bytes(dev)
+    shown = project_relative(dest) or dest
+    if os.path.isfile(dest):
+        with open(dest, "rb") as f:
+            old = f.read()
+        if old == data:
+            return "%s is already in the project as %s (same %d bytes)." % (dev, shown, len(data))
+        if not overwrite:
+            raise BoardError("%s already exists in the project and differs from the board copy; nothing was written. "
+                             "Pass overwrite=true to replace it, or give another local path." % shown)
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    with open(dest, "wb") as f:
+        f.write(data)
+    return "Downloaded %s from %s to %s (%d bytes, sha256 %s)." % (
+        dev, port, shown, len(data), hashlib.sha256(data).hexdigest()[:12])
+
+
+def tool_install(packages, port=None, target=None, index=None, mpy=True):
+    """mip install: packages from micropython-lib (e.g. ssd1306, aioble), or github:org/repo
+    and URLs. Downloads on this computer, so the board needs no Wi-Fi."""
+    if isinstance(packages, str):
+        packages = [packages]
+    packages = [p.strip() for p in packages if p and p.strip()]
+    if not packages:
+        raise BoardError("Name at least one package, e.g. ssd1306 or github:org/repo.")
+    port = pick_port(port)
+    with open_board(port) as b:
+        b.stop()
+        text = b.mip_install(packages, target, index, mpy)
+    return "mip install on %s:\n%s" % (port, text or "(no output)")
+
+
+def _wait_for_port(port, seconds):
+    import time
+
+    time.sleep(0.6)  # the old port may still be there for a moment
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if port_exists(port):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def tool_hard_reset(port=None, seconds=3.0):
+    """Full restart (machine.reset()), then shows what the board prints as it boots."""
+    port = pick_port(port)
+    with open_board(port, "the board was reset") as b:
+        b.hard_reset()
+    if not _wait_for_port(port, 15):
+        raise BoardError("The board was reset but %s did not come back in 15 s. Unplug it and plug it in again." % port)
+    import time
+
+    end = time.monotonic() + 10
+    while True:
+        try:
+            with open_board(port) as b:
+                text = b.watch(seconds)
+            break
+        except BoardError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.3)
+    return ("Hard reset done on %s; boot.py and main.py ran again (a program main.py started is still running: "
+            "stop ends it).\n--- printed during the first %g s after the port came back ---\n%s" % (
+                port, seconds, text if text.strip() else "(nothing; what it printed before the port came back is lost)"))
+
+
+def _pick_port_waiting(port, wait):
+    """pick_port, but a board that is away (deep sleep, rebooting) gets `wait` seconds to show up."""
+    import time
+
+    end = time.monotonic() + wait
+    while True:
+        try:
+            return pick_port(port)
+        except BoardError as e:
+            if "No MicroPython board found" not in str(e) or time.monotonic() > end:
+                raise
+            time.sleep(0.1)
+
+
+def tool_rescue(port=None, wait=20.0, disable_main=True):
+    """For a board a program has taken over (main.py in a loop that ignores Ctrl-C,
+    a crash or deep-sleep loop): catches it at the REPL and renames /main.py so the
+    board starts at the REPL from then on."""
+    from .codegen import disable_main_code, parse_disable_main
+
+    port = _pick_port_waiting(port, wait)
+    caught = how = None
+    try:
+        with open_board(port) as b:
+            b.stop()  # most programs stop with Ctrl-C
+        caught, how = True, "it stopped with Ctrl-C"
+    except BoardError as e:
+        if find_link(port):
+            raise BoardError("VS Code's MPY Workbench holds %s and could not stop the program (%s). Run \"MPY "
+                             "Workbench: Release Serial Port\" there, then try again." % (port, e))
+    if not caught:
+        portlock.acquire(port)
+        try:
+            follow.stop(port, "rescue_board took over the board")
+            caught = catch_repl(port, wait)
+        finally:
+            portlock.release(port)
+        how = "caught it with Ctrl-C as it started"
+        if not caught:
+            raise BoardError(
+                "Could not get the board on %s to the REPL in %g s. Ask the user to press the board's reset button "
+                "(or unplug it and plug it in again) and call rescue_board again right away: it catches the program "
+                "as it starts. If boot.py itself disables Ctrl-C, only erasing and re-flashing the firmware helps."
+                % (port, wait))
+    if not disable_main:
+        return "The board on %s is at the REPL (%s). /main.py was left as is: it runs again at the next reset." % (port, how)
+    with open_board(port) as b:
+        b.stop()
+        renamed = parse_disable_main(b.exec_quiet(disable_main_code(["main.py"])))
+    new = renamed.get("/main.py")
+    if new:
+        return ("The board on %s is at the REPL (%s). /main.py was renamed to %s, so the board now starts at the "
+                "REPL. Fix the program, then upload it as main.py again." % (port, how, new))
+    return "The board on %s is at the REPL (%s). There is no /main.py on it." % (port, how)
 
 
 def _project_state(b, board_only=True):

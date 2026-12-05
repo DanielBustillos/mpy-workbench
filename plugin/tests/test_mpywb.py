@@ -854,5 +854,140 @@ class PortLockTest(unittest.TestCase):
             tools.Board = real
 
 
+class _FsBoard(_MemBoard):
+    """_MemBoard whose exec_quiet runs the helper code with this computer's Python
+    in a folder standing for the board's root."""
+
+    def __init__(self, root, files=None):
+        super().__init__(files)
+        self.root = root
+        self.mip = []
+        self.resets = 0
+
+    def exec_quiet(self, code):
+        code = code.replace("_p = '/", "_p = '" + self.root.replace(os.sep, "/") + "/")
+        code = code.replace("['/main.py']", "['main.py']")  # relative to the board root (cwd)
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=self.root)
+        if r.returncode:
+            raise tools.BoardError(r.stderr)
+        return r.stdout.replace("MPYWB_BOOT:main.py:-", "MPYWB_BOOT:/main.py:-").replace(
+            "MPYWB_BOOT:main.py:main", "MPYWB_BOOT:/main.py:/main")
+
+    def read_bytes(self, path):
+        if path not in self.files:
+            raise tools.BoardError("No such file or folder on the board: %s" % path)
+        return self.files[path]
+
+    def mip_install(self, packages, target, index, mpy):
+        self.mip.append((list(packages), target, index, mpy))
+        return "Installing: /lib/%s.mpy\nDone" % packages[0]
+
+
+class NewToolsTest(unittest.TestCase):
+    """install_package, delete_file, download_file, rescue_board."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.project = os.path.join(self.tmp.name, "proj")
+        self.root = os.path.join(self.tmp.name, "board")
+        os.makedirs(self.project)
+        os.makedirs(os.path.join(self.root, "data", "old"))
+        for rel, text in (("data/a.csv", "1"), ("data/old/b.csv", "2"), ("main.py", "while True: pass")):
+            with open(os.path.join(self.root, rel), "w") as f:
+                f.write(text)
+        self.env = _Env(HOME=self.tmp.name, USERPROFILE=self.tmp.name, CLAUDE_PROJECT_DIR=self.project, MPYWB_USE_LINK="0")
+        self.env.__enter__()
+        self.board = _FsBoard(self.root, {"/data/log.csv": b"t,v\n1,2\n", "/img.bin": bytes(range(256))})
+        self.real_board = tools.Board
+        tools.Board = lambda port, *a, **k: self.board
+
+    def tearDown(self):
+        tools.Board = self.real_board
+        self.env.__exit__()
+        self.tmp.cleanup()
+
+    def test_delete_refuses_a_full_folder_unless_recursive(self):
+        with self.assertRaises(tools.BoardError) as e:
+            tools.tool_delete("/data", "/dev/fakeN")
+        self.assertIn("recursive=true", str(e.exception))
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "data")))
+        text = tools.tool_delete("data", "/dev/fakeN", recursive=True)
+        self.assertIn("2 files, 2 folders", text)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "data")))
+        with self.assertRaises(tools.BoardError):
+            tools.tool_delete("/nope.py", "/dev/fakeN")
+        with self.assertRaises(tools.BoardError):
+            tools.tool_delete("/", "/dev/fakeN", recursive=True)
+
+    def test_download_keeps_the_board_path_and_never_clobbers(self):
+        text = tools.tool_download("/data/log.csv", port="/dev/fakeN")
+        dest = os.path.join(self.project, "data", "log.csv")
+        self.assertIn("data/log.csv", text)
+        with open(dest, "rb") as f:
+            self.assertEqual(f.read(), b"t,v\n1,2\n")
+        self.assertIn("already in the project", tools.tool_download("/data/log.csv", port="/dev/fakeN"))
+        with open(dest, "wb") as f:
+            f.write(b"mine")
+        with self.assertRaises(tools.BoardError):
+            tools.tool_download("/data/log.csv", port="/dev/fakeN")
+        tools.tool_download("/data/log.csv", port="/dev/fakeN", overwrite=True)
+        with open(dest, "rb") as f:
+            self.assertEqual(f.read(), b"t,v\n1,2\n")
+        tools.tool_download("/img.bin", "assets", "/dev/fakeN")  # binary, into a new path
+        with open(os.path.join(self.project, "assets"), "rb") as f:
+            self.assertEqual(f.read(), bytes(range(256)))
+
+    def test_install_passes_the_packages_to_mip(self):
+        text = tools.tool_install(["ssd1306", " "], "/dev/fakeN")
+        self.assertEqual(self.board.mip, [(["ssd1306"], None, None, True)])
+        self.assertIn("Installing: /lib/ssd1306.mpy", text)
+        with self.assertRaises(tools.BoardError):
+            tools.tool_install([], "/dev/fakeN")
+
+    def test_rescue_renames_main_once_the_board_answers(self):
+        text = tools.tool_rescue("/dev/fakeN")
+        self.assertIn("/main.py.disabled", text)
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "main.py.disabled")))
+        self.assertIn("no /main.py", tools.tool_rescue("/dev/fakeN"))
+
+    def test_rescue_waits_for_the_board_when_ctrl_c_does_not_work(self):
+        calls = []
+        real_catch = tools.catch_repl
+        board = self.board
+
+        def opener(port, *a, **k):
+            calls.append("open")
+            if len(calls) == 1:
+                raise tools.BoardError("The board on %s does not answer" % port)
+            return board
+
+        tools.Board = opener
+        tools.catch_repl = lambda port, wait: calls.append(("catch", wait)) or True
+        try:
+            text = tools.tool_rescue("/dev/fakeN", wait=5)
+        finally:
+            tools.catch_repl = real_catch
+        self.assertIn(("catch", 5), calls)
+        self.assertIn("caught it with Ctrl-C as it started", text)
+        tools.Board = lambda port, *a, **k: (_ for _ in ()).throw(tools.BoardError("does not answer"))
+        tools.catch_repl = lambda port, wait: False
+        try:
+            with self.assertRaises(tools.BoardError) as e:
+                tools.tool_rescue("/dev/fakeN", wait=1)
+        finally:
+            tools.catch_repl = real_catch
+        self.assertIn("reset button", str(e.exception))
+
+    def test_codegen_disable_main_numbers_the_backup(self):
+        open(os.path.join(self.root, "main.py.disabled"), "w").close()
+        code = codegen.disable_main_code(["main.py", "boot.py"]).replace("'/main.py'", "'main.py'").replace("'/boot.py'", "'boot.py'")
+        got = codegen.parse_disable_main(self.board.exec_quiet(code))
+        self.assertEqual(got, {"/main.py": "/main.py.disabled2", "boot.py": None})
+
+    def test_new_tools_are_listed(self):
+        names = {t["name"] for t in TOOLS}
+        self.assertTrue({"install_package", "delete_file", "download_file", "hard_reset", "rescue_board"} <= names)
+
+
 if __name__ == "__main__":
     unittest.main()

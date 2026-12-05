@@ -23,9 +23,16 @@ project as usual; the board mirrors the project: `lib/util.py` here is `/lib/uti
 
 `run_file` returns when the program ends or at its timeout. A program left running keeps writing
 what it prints, live, to `.mpy-workbench/output.log` in the project; the result of `run_file`
-gives the exact command to watch it. When the user wants to see the output as it happens (a sensor
-simulation, a long test), give them that command, `tail -f .mpy-workbench/output.log`, to run in a
-terminal (or open it in one if you can), and keep using `read_output` yourself.
+gives the exact command to watch it.
+
+Whenever `run_file` leaves a program running, show its output to the user live without being asked:
+- If you have a tool that runs a command in a terminal the user can see (for example the Terminal
+  panel of the Claude desktop app), run the watch command from the `run_file` result there right away
+  and say where to look. Reuse the same terminal tab for later runs instead of opening a new one.
+- Otherwise give the user the command (`tail -f .mpy-workbench/output.log`) to run in a terminal.
+- Running it with your own shell tool doesn't count: the user doesn't see that output.
+
+Keep using `read_output` yourself to read what the program printed.
 
 Never run `mpremote`, `screen` or a serial monitor on the port yourself to show output: only one
 program can hold the port, so it fights with these tools and ends the live log.
@@ -43,7 +50,15 @@ program can hold the port, so it fights with these tools and ends the live log.
 - `board_info` first when you don't know the board: chip, MicroPython version, free memory.
 - `run_code` is for quick checks, like the REPL: `import machine; print(machine.freq())`,
   scanning I2C (`machine.I2C(0).scan()`), reading a pin.
-- If a changed module doesn't take effect, `soft_reset` clears what was imported.
+- If a changed module doesn't take effect, `soft_reset` clears what was imported. `hard_reset` restarts
+  the board like its reset button (main.py runs again) and shows what it prints while booting.
+- A missing driver (`ImportError: no module named 'ssd1306'`): `install_package` installs it from
+  micropython-lib or `github:org/repo` into /lib. Don't copy library code into the project by hand.
+- `download_file` copies a board file (a log, a CSV the program wrote) into the project; `delete_file`
+  removes one file or folder (ask before deleting what you didn't create).
+- If every tool says the board does not answer, or a main.py keeps restarting or sleeping,
+  `rescue_board` stops it and renames /main.py to /main.py.disabled. On native USB boards (ESP32-S3,
+  Pico) ask the user first to be ready to press the reset button while it waits.
 - If the port is busy, the error names the program that has it open (on macOS and Linux). VS Code with
   MPY Workbench 0.4.5 or newer shares the board (the tools work through it); with an older version, ask
   the user to update it or to run "MPY Workbench: Release Serial Port" there.
