@@ -131,14 +131,6 @@ h1,h2,h3{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-heig
 .cl.tools code{justify-self:start}
 @media (max-width:520px){.cl.tools li{grid-template-columns:minmax(0,1fr);gap:0}}
 .transcript[hidden]{display:none}
-@media (max-width:759px){
-  .app-body{grid-template-rows:auto minmax(0,1fr)}
-  .side{display:block;padding:8px 10px;border-right:0;border-bottom:1px solid var(--a-line)}
-  .side .newbtn,.side h3,.side li small{display:none}
-  .side ul{display:flex;gap:6px;overflow-x:auto}
-  .side li{flex:none;padding:0}
-  .side li a{margin:0;white-space:nowrap;padding:6px 10px;border:1px solid var(--a-line)}
-}
 .side li.cur{background:#e4e7eb;color:var(--a-ink);font-weight:500}
 .side li small{display:block;font-size:11.5px;color:var(--a-ink-2);font-weight:400}
 .main{min-width:0;min-height:0;display:flex;flex-direction:column}
@@ -186,6 +178,14 @@ h1,h2,h3{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-heig
 .stage figcaption strong{color:var(--band-ink);font-weight:500}
 .stage figure{margin:0}
 
+@media (max-width:759px){
+  .app-body{grid-template-rows:auto minmax(0,1fr)}
+  .side{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;border-right:0;border-bottom:1px solid var(--a-line)}
+  .side h3,.side li small{display:none}
+  .side ul{display:contents}
+  .side li{flex:none;padding:0}
+  .side li a{margin:0;white-space:nowrap;padding:6px 10px;border:1px solid var(--a-line)}
+}
 /* animation states (only when JS adds .play) */
 .play .step:not(.in){display:none}
 .play .step.in{animation:stepin .35s ease}
@@ -434,16 +434,22 @@ footer :focus-visible{outline-color:#f0d897}
           </div>
           <div class="app-body">
             <nav class="side" aria-label="Sessions">
-              <div class="newbtn" aria-hidden="true"><b>+</b> New session</div>
               <h3>Today</h3>
               <ul>
                 <li><a href="#top" data-s="mqtt" aria-current="true">ESP32 temperature over MQTT<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="errno">Fix OSError 19 on the sensor<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="pot">Potentiometer dims the LED<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="info">What's on this board?<small>esp32-sensor</small></a></li>
+              </ul>
+              <h3>About MPY Workbench</h3>
+              <ul>
                 <li><a href="#top" data-s="why">Why let Claude use the board?<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="fast">What if I do it without this?<small>esp32-sensor</small></a></li>
                 <li><a href="#top" data-s="tools">Twelve tools, one per pin<small>esp32-sensor</small></a></li>
               </ul>
             </nav>
             <div class="main">
-              <div class="crumbs" aria-hidden="true"><span class="path">~/projects/esp32-sensor</span><span class="branch">main</span></div>
+              <div class="crumbs" aria-hidden="true"><span class="path">~/projects/esp32-sensor</span></div>
               <div class="scroll" id="scroll"><div class="transcript" data-s="mqtt">
                 <p class="u step">Make my ESP32 read its temperature and publish it every minute.</p>
 
@@ -528,6 +534,104 @@ published 32 C -&gt; esp32/temp</pre></div>
                 <p class="c step">It's running: one reading a minute on <code>esp32/temp</code>. The code is in <code>main.py</code>, so it starts again after a reset.</p>
 
                 <div class="status" id="status" aria-hidden="true"><span class="spin"></span><span>Working…</span></div>
+              </div>
+              <div class="transcript" data-s="errno" hidden>
+                <p class="u step">main.py fails with <code>OSError: [Errno 19]</code> when it reads the sensor. Find out why and fix it.</p>
+                <details class="tool step err" open>
+                  <summary><span class="tname">run_file</span><span class="targ">main.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span><span class="vh">(error)</span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">Ran /main.py on the board (/dev/cu.usbmodem101, board copy was already up to date).
+--- output ---
+Traceback (most recent call last):
+  File "main.py", line 6, in &lt;module&gt;
+OSError: [Errno 19] ENODEV
+Finished with an error.</pre></div></div>
+                </details>
+                <p class="c step">Errno 19 on line 6 means nothing answered at the address <code>main.py</code> uses for the sensor. Checking what is on the I2C bus:</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">run_code</span><span class="targ">I2C(0).scan()</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>In</b><pre>from machine import I2C, Pin
+print(I2C(0, scl=Pin(9), sda=Pin(8)).scan())</pre></div><div><b>Out</b><pre class="out">[118]</pre></div></div>
+                </details>
+                <p class="c step">The sensor answers at 118 (<code>0x76</code>), but <code>main.py</code> asks for <code>0x77</code>. Fixing the address.</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">Edit</span><span class="targ">main.py &nbsp;1 line</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Diff</b><pre class="code">- sensor = BME280(i2c, addr=0x77)
++ sensor = BME280(i2c, addr=0x76)</pre></div></div>
+                </details>
+                <details class="tool step" open>
+                  <summary><span class="tname">run_file</span><span class="targ">main.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">Ran /main.py on the board (/dev/cu.usbmodem101, uploaded first).
+--- output ---
+23.4 C  1012 hPa
+Finished.</pre></div></div>
+                </details>
+                <p class="c step">Fixed. The sensor was at <code>0x76</code>, not <code>0x77</code>; it now reads 23.4&nbsp;°C.</p>
+              </div>
+              <div class="transcript" data-s="pot" hidden>
+                <p class="u step">Read the potentiometer on pin 4 and set the LED brightness with PWM. Leave it running and show me what it prints.</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">Write</span><span class="targ">main.py &nbsp;+11 lines</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>File</b><pre class="code"><span class="kw">from</span> machine <span class="kw">import</span> ADC, PWM, Pin
+<span class="kw">import</span> time
+
+pot = <span class="fn">ADC</span>(<span class="fn">Pin</span>(<span class="nu">4</span>))
+pot.<span class="fn">atten</span>(ADC.ATTN_11DB)
+led = <span class="fn">PWM</span>(<span class="fn">Pin</span>(<span class="nu">2</span>), freq=<span class="nu">1000</span>)
+
+<span class="kw">while</span> <span class="kw">True</span>:
+    v = pot.<span class="fn">read_u16</span>()
+    led.<span class="fn">duty_u16</span>(v)
+    <span class="fn">print</span>(<span class="st">"pot"</span>, v)
+    time.<span class="fn">sleep</span>(<span class="nu">0.5</span>)</pre></div></div>
+                </details>
+                <details class="tool step live" open>
+                  <summary><span class="tname">run_file</span><span class="targ">main.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">Ran /main.py on the board (/dev/cu.usbmodem101, uploaded first).
+--- output during 10 s ---
+pot 1184
+pot 1184
+pot 20736
+pot 48960
+Still running after 10 s (left running; use stop to end it, read_output to see more).</pre></div></div>
+                </details>
+                <p class="c step">It's running. The value goes from about 1,000 to 49,000 as you turn the knob, and the LED follows it. I left it on; say "stop" when you're done.</p>
+              </div>
+              <div class="transcript" data-s="info" hidden>
+                <p class="u step">What's on this board? List the files, show me boot.py and tell me how much flash is free.</p>
+                <details class="tool step" open>
+                  <summary><span class="tname">list_files</span><span class="targ">/</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out">boot.py
+main.py
+lib/</pre></div></div>
+                </details>
+                <details class="tool step" open>
+                  <summary><span class="tname">read_file</span><span class="targ">boot.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>Out</b><pre class="out"># This file is executed on every boot (including wake-boot from deepsleep)
+#import esp
+#esp.osdebug(None)
+#import webrepl
+#webrepl.start()</pre></div></div>
+                </details>
+                <details class="tool step" open>
+                  <summary><span class="tname">run_code</span><span class="targ">os.statvfs('/')</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io"><div><b>In</b><pre>import os
+s = os.statvfs('/')
+print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out">6080 KB free</pre></div></div>
+                </details>
+                <p class="c step">Three things on the board: <code>boot.py</code>, <code>main.py</code> and a <code>lib/</code> folder. <code>boot.py</code> is the stock one; every line is commented out, so it does nothing. There's about 6&nbsp;MB of flash free.</p>
+              </div>
+              <div class="transcript" data-s="fast" hidden>
+                <p class="u step">How is this different from doing it without the board tools?</p>
+                <p class="c step">Without them I can only write the code. You'd do everything else:</p>
+                <ul class="cl step">
+                  <li>Copy my code into a file and send it to the board with a tool like Thonny or mpremote, MicroPython's command-line tool.</li>
+                  <li>Run it, then copy the output or the error back into the chat so I can see it.</li>
+                  <li>Keep track of which files you changed. If you forget one, the board quietly runs the old version.</li>
+                  <li>After renaming or moving a file, delete the old copy from the board by hand. If you don't, it can hide a broken import.</li>
+                </ul>
+                <p class="c step">With the board tools I do those steps myself: I upload what changed, run it, read the error and fix it. I can also compare the whole project with the board in one step and remove leftover files if you ask.</p>
+                <p class="c step">It isn't faster per step. Uploading and running take about the same time either way; in a test, a 7-file project took about 4&nbsp;s to upload. What you save is the back-and-forth.</p>
+                <p class="c step">If you already use mpremote in a terminal, it's still better for a few things: watching output live, running without copying (<code>mount</code>) and installing libraries (<code>mip</code>).</p>
               </div>
               <div class="transcript" data-s="why" hidden>
                 <p class="u step">Why would I let you use my board?</p>
@@ -616,14 +720,6 @@ published 32 C -&gt; esp32/temp</pre></div>
         </div>
       </div>
       <p class="foot">If VS Code has the serial port open, mpywb doesn't fight it for the port: it goes through the extension on 127.0.0.1 instead. See <a href="#faq">the FAQ</a>.</p>
-
-      <h3 class="sub">Things to ask</h3>
-      <p>Describe the result you want. Claude decides which tools to call.</p>
-      <ul class="prompts">
-        <li><q>main.py fails with <code>OSError: [Errno 19]</code> when it reads the sensor. Find out why and fix it.</q><button class="copy" type="button" data-copy-text="main.py fails with `OSError: [Errno 19]` when it reads the sensor. Find out why and fix it.">Copy</button></li>
-        <li><q>Read the potentiometer on pin 4 and set the LED brightness with PWM. Leave it running and show me what it prints.</q><button class="copy" type="button" data-copy-text="Read the potentiometer on pin 4 and set the LED brightness with PWM. Leave it running and show me what it prints.">Copy</button></li>
-        <li><q>What's on this board? List the files, show me boot.py and tell me how much flash is free.</q><button class="copy" type="button" data-copy-text="What's on this board? List the files, show me boot.py and tell me how much flash is free.">Copy</button></li>
-      </ul>
     </div>
   </div>
 </section>
@@ -792,7 +888,7 @@ mpywb sync --dry-run</code></pre></div>
       path=app.querySelector('.crumbs .path'),
       trs=[].slice.call(app.querySelectorAll('.transcript')),
       links=[].slice.call(app.querySelectorAll('.side a[data-s]')),
-      paths={mqtt:'~/projects/esp32-sensor',why:'~/projects/esp32-sensor',tools:'~/projects/esp32-sensor'},
+      
       reduce=window.matchMedia('(prefers-reduced-motion: reduce)'), timers=[], cur=trs[0];
   function stepsOf(tr){return [].slice.call(tr.querySelectorAll('.step'))}
   function follow(){sc.scrollTo({top:sc.scrollHeight,behavior:'smooth'})}
@@ -825,7 +921,6 @@ mpywb sync --dry-run</code></pre></div>
     clear();status.classList.remove('on');
     trs.forEach(function(x){x.hidden=x!==tr});
     links.forEach(function(a){if(a.getAttribute('data-s')===name)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current')});
-    if(path&&paths[name])path.textContent=paths[name];
     cur=tr;play();
   }
   links.forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();open(a.getAttribute('data-s'))})});
