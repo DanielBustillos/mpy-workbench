@@ -387,7 +387,6 @@ footer :focus-visible{outline-color:#f0d897}
     <nav aria-label="Main">
       <ul>
         <li class="hide-sm"><a href="#loop">How it works</a></li>
-        <li class="hide-sm"><a href="#tools">Tools</a></li>
         <li class="hide-sm"><a href="#vscode">VS Code</a></li>
         <li class="hide-sm"><a href="#faq">FAQ</a></li>
         <li><a href="#install">Install</a></li>
@@ -439,8 +438,8 @@ footer :focus-visible{outline-color:#f0d897}
               <h3>Today</h3>
               <ul>
                 <li><a href="#top" data-s="mqtt" aria-current="true">ESP32 temperature over MQTT<small>esp32-sensor</small></a></li>
-                <li><a href="#why" data-s="why">What changes when Claude can reach the board<small>esp32-sensor</small></a></li>
-                <li><a href="#tools" data-s="tools">Twelve tools, one per pin<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="why">What changes when Claude can reach the board<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="tools">Twelve tools, one per pin<small>esp32-sensor</small></a></li>
               </ul>
             </nav>
             <div class="main">
@@ -628,60 +627,6 @@ published 32 C -&gt; esp32/temp</pre></div>
         </div>
       </div>
       <p class="foot">If VS Code has the serial port open, mpywb doesn't fight it for the port: it goes through the extension on 127.0.0.1 instead. See <a href="#faq">the FAQ</a>.</p>
-    </div>
-  </div>
-</section>
-
-<!-- 02 WHY -->
-<section class="sec" id="why" aria-labelledby="why-h">
-  <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>02</b>Characteristics</div>
-    <div>
-      <h2 id="why-h">What changes when Claude can reach the board</h2>
-      <dl class="chars">
-        <div><dt>The traceback comes back to Claude</dt><dd><code>run_file</code> returns the output and the traceback with the project file and line, and a traceback marks the tool result as an error, so Claude knows the run failed.</dd></div>
-        <div><dt>It asks the board before it guesses</dt><dd><code>board_info</code> gives the chip, MicroPython version, RAM and flash. <code>run_code</code> tries a line on the board itself, for example <code>machine.freq()</code> or <code>machine.I2C(0).scan()</code>.</dd></div>
-        <div><dt>No copy, paste or upload step</dt><dd><code>run_file</code> uploads only if the board's copy differs and says which happened: “uploaded first” or “board copy was already up to date”. With the Claude Code plugin, in a MicroPython project (one with a <code>.mpy-workbench/</code> folder or a <code>.mpyignore</code>), every file Claude edits goes to the board as soon as it's saved.</dd></div>
-        <div><dt>Programs that never end</dt><dd>A program can be left running. <code>read_output</code> reads what it printed later, and <code>stop</code> ends it.</dd></div>
-        <div><dt>Quick</dt><dd>On an ESP32-S3, each tool call answered in under 1.5&nbsp;s.</dd></div>
-        <div><dt>Your board's files are left alone</dt><dd>The board mirrors the project path for path. <code>sync</code> keeps files that exist only on the board unless you ask it to delete them.</dd></div>
-        <div><dt>No VS Code needed</dt><dd>The Claude side needs only Python. mpremote, MicroPython's official tool, is installed on first use.</dd></div>
-        <div class="note"><dt>A skill for the loop</dt><dd>The plugin ships a skill that teaches Claude how to use these tools: the run-read-fix loop, <code>run_code</code> for quick checks, and not replacing <code>main.py</code> or <code>boot.py</code> carelessly. It doesn't teach MicroPython APIs; that part is Claude's own knowledge plus what the board tells it.</dd></div>
-      </dl>
-    </div>
-  </div>
-</section>
-
-<!-- 03 TOOLS -->
-<section class="sec" id="tools" aria-labelledby="tools-h">
-  <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>03</b>Tools</div>
-    <div>
-      <h2 id="tools-h">Twelve tools, one per pin</h2>
-      <p class="intro">This is everything Claude can do to the board. Claude picks the tools itself; you just describe the job.</p>
-      <div class="pinout">
-        <ol class="pins l" aria-label="Tools 1 to 6">
-          <li><span class="n">01</span><code>run_file</code><span class="d">Upload if changed, run as <code>__main__</code>. A timeout can leave the program running.</span></li>
-          <li><span class="n">02</span><code>run_code</code><span class="d">Run a few lines, like the REPL.</span></li>
-          <li><span class="n">03</span><code>read_output</code><span class="d">Read what a running program prints.</span></li>
-          <li><span class="n">04</span><code>stop</code><span class="d">Ctrl-C the running program.</span></li>
-          <li><span class="n">05</span><code>soft_reset</code><span class="d">Clear memory and modules.</span></li>
-          <li><span class="n">06</span><code>board_info</code><span class="d">Version, chip, free RAM and flash.</span></li>
-        </ol>
-        <div class="chip" aria-hidden="true">
-          <span class="pin1"></span>
-          <div class="pn">MPYWB</div>
-          <div class="pd">MCP server<br>12 tools<br>USB serial</div>
-        </div>
-        <ol class="pins r" start="7" aria-label="Tools 7 to 12">
-          <li><span class="n">07</span><code>upload</code><span class="d">Files or folders, checked by SHA-256.</span></li>
-          <li><span class="n">08</span><code>diff</code><span class="d">Project vs board, or a line diff of one file.</span></li>
-          <li><span class="n">09</span><code>sync</code><span class="d">Make the board match the project. Keeps board-only files unless <code>delete</code> is set; <code>dry_run</code> shows the plan.</span></li>
-          <li><span class="n">10</span><code>list_files</code><span class="d">Browse the board's filesystem.</span></li>
-          <li><span class="n">11</span><code>read_file</code><span class="d">Read a file from the board.</span></li>
-          <li><span class="n">12</span><code>list_ports</code><span class="d">Find the board on USB.</span></li>
-        </ol>
-      </div>
 
       <h3 class="sub">Things to ask</h3>
       <p>Describe the result you want. Claude decides which tools to call.</p>
@@ -694,11 +639,10 @@ published 32 C -&gt; esp32/temp</pre></div>
   </div>
 </section>
 
-
-<!-- 04 VS CODE -->
+<!-- 02 VS CODE -->
 <section class="sec" id="vscode" aria-labelledby="vsc-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>04</b>VS Code</div>
+    <div class="label" aria-hidden="true"><b>02</b>VS Code</div>
     <div>
       <h2 id="vsc-h">For the code you write yourself</h2>
       <p class="intro">The VS Code extension keeps your project a normal folder. Save a file and it's on the board, with the running program restarted in about 0.5&nbsp;s. Run file, Stop, a REPL that keeps the program's variables, and a Files view that marks each file ✓ same, ↑ not uploaded, ≠ different or ↓ only on the board.</p>
@@ -717,10 +661,10 @@ published 32 C -&gt; esp32/temp</pre></div>
   </div>
 </section>
 
-<!-- 05 INSTALL -->
+<!-- 03 INSTALL -->
 <section class="sec" id="install" aria-labelledby="inst-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>05</b>Install</div>
+    <div class="label" aria-hidden="true"><b>03</b>Install</div>
     <div>
       <h2 id="inst-h">Install</h2>
       <p class="intro">Free and open source under the MIT license. Pick where you work.</p>
@@ -774,10 +718,10 @@ mpywb sync --dry-run</code></pre></div>
   </div>
 </section>
 
-<!-- 06 FAQ -->
+<!-- 04 FAQ -->
 <section class="sec" id="faq" aria-labelledby="faq-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>06</b>FAQ</div>
+    <div class="label" aria-hidden="true"><b>04</b>FAQ</div>
     <div>
       <h2 id="faq-h">Questions</h2>
       <div class="faq">
