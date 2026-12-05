@@ -43,7 +43,15 @@ program can hold the port, so it fights with these tools and ends the live log.
 - `board_info` first when you don't know the board: chip, MicroPython version, free memory.
 - `run_code` is for quick checks, like the REPL: `import machine; print(machine.freq())`,
   scanning I2C (`machine.I2C(0).scan()`), reading a pin.
-- If a changed module doesn't take effect, `soft_reset` clears what was imported.
+- If a changed module doesn't take effect, `soft_reset` clears what was imported. `hard_reset` restarts
+  the board like its reset button (main.py runs again) and shows what it prints while booting.
+- A missing driver (`ImportError: no module named 'ssd1306'`): `install_package` installs it from
+  micropython-lib or `github:org/repo` into /lib. Don't copy library code into the project by hand.
+- `download_file` copies a board file (a log, a CSV the program wrote) into the project; `delete_file`
+  removes one file or folder (ask before deleting what you didn't create).
+- If every tool says the board does not answer, or a main.py keeps restarting or sleeping,
+  `rescue_board` stops it and renames /main.py to /main.py.disabled. On native USB boards (ESP32-S3,
+  Pico) ask the user first to be ready to press the reset button while it waits.
 - If the port is busy, the error names the program that has it open (on macOS and Linux). VS Code with
   MPY Workbench 0.4.5 or newer shares the board (the tools work through it); with an older version, ask
   the user to update it or to run "MPY Workbench: Release Serial Port" there.

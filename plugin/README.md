@@ -36,7 +36,10 @@ your project folder and click **Install**. Then ask Claude, for example, "blink 
 | `sync` / `diff` | Makes the board match the project folder, or shows what differs (with a line diff for one file) |
 | `list_files` / `read_file` | Looks at the board's files |
 | `board_info` / `list_ports` | Chip, MicroPython version, memory, ports |
-| `soft_reset` | Clears memory and imported modules |
+| `soft_reset` / `hard_reset` | Clears memory and imported modules, or restarts the board completely and shows its boot output |
+| `install_package` | Installs libraries with mip (`ssd1306`, `aioble`, `github:org/repo`…); this computer downloads them, no Wi-Fi needed |
+| `delete_file` / `download_file` | Deletes one file or folder on the board, or copies a board file (logs, CSV, binaries) into the project |
+| `rescue_board` | Gets back a board a program took over (a loop that ignores Ctrl-C, a crash or deep-sleep loop) and renames `/main.py` |
 
 Project files keep their path on the board: `lib/util.py` here is `/lib/util.py` there.
 

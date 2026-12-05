@@ -11,6 +11,11 @@
   mpywb ls [/lib] | cat /boot.py    look at the board's files
   mpywb diff [main.py]              what differs between the project and the board
   mpywb sync [--delete] [--dry-run] make the board match the project (.mpyignore applies)
+  mpywb mip ssd1306 [github:org/x]  install libraries with mip (downloaded here, no Wi-Fi needed)
+  mpywb rm /old.py [-r]             delete a file (or a folder, with -r)
+  mpywb get /data/log.csv [dest]    copy a board file into the project
+  mpywb hard-reset                  full restart (machine.reset), shows the boot output
+  mpywb rescue [--keep-main]        stop a program that took over the board, rename /main.py
   mpywb mcp                         MCP server on stdio (for Claude Code and other agents)
 
 --port picks the board (else $MPYWB_PORT, else the only board plugged in).
@@ -56,6 +61,23 @@ def main(argv=None):
     p = sub.add_parser("sync")
     p.add_argument("--delete", action="store_true", help="also delete board files that are not in the project")
     p.add_argument("--dry-run", action="store_true", help="only say what would change")
+    p = sub.add_parser("mip", help="install packages with mip (e.g. ssd1306, github:org/repo)")
+    p.add_argument("packages", nargs="+")
+    p.add_argument("--target")
+    p.add_argument("--index")
+    p.add_argument("--no-mpy", action="store_true")
+    p = sub.add_parser("rm", help="delete a file or folder on the board")
+    p.add_argument("path")
+    p.add_argument("-r", "--recursive", action="store_true")
+    p = sub.add_parser("get", help="copy a board file into the project")
+    p.add_argument("path")
+    p.add_argument("local", nargs="?")
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("hard-reset", help="full restart (machine.reset)")
+    p.add_argument("--seconds", type=float, default=3)
+    p = sub.add_parser("rescue", help="stop a program that took over the board and rename /main.py")
+    p.add_argument("--wait", type=float, default=20)
+    p.add_argument("--keep-main", action="store_true")
     sub.add_parser("mcp")
     sub.add_parser("hook-upload", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -103,6 +125,16 @@ def main(argv=None):
             text = tools.tool_diff(a.path, a.port)
         elif a.cmd == "sync":
             text = tools.tool_sync(a.port, a.delete, a.dry_run)
+        elif a.cmd == "mip":
+            text = tools.tool_install(a.packages, a.port, a.target, a.index, not a.no_mpy)
+        elif a.cmd == "rm":
+            text = tools.tool_delete(a.path, a.port, a.recursive)
+        elif a.cmd == "get":
+            text = tools.tool_download(a.path, a.local, a.port, a.overwrite)
+        elif a.cmd == "hard-reset":
+            text = tools.tool_hard_reset(a.port, a.seconds)
+        elif a.cmd == "rescue":
+            text = tools.tool_rescue(a.port, a.wait, not a.keep_main)
         elif a.cmd == "ls":
             text = tools.tool_list_files(a.path, a.port)
         else:

@@ -187,3 +187,85 @@ def parse_hashes(out):
         value, _, path = line[len(HASH_MARK) + 1:].partition(":")
         result[path] = None if value == "missing" else ("" if value == "nohash" else value.lower())
     return result
+
+
+RM_MARK = "MPYWB_RM"
+
+
+def remove_code(path, recursive=False):
+    """Deletes a board file, or a folder (with everything in it when recursive).
+    Prints MPYWB_RM:missing, MPYWB_RM:notempty:<entries> or MPYWB_RM:ok:<files>:<folders>."""
+    return "\n".join([
+        "import os",
+        "def _rm(p):",
+        " if os.stat(p)[0] & 0x4000:",
+        "  n = [0, 1]",
+        "  for e in os.listdir(p):",
+        "   r = _rm(p + '/' + e)",
+        "   n[0] += r[0]; n[1] += r[1]",
+        "  os.rmdir(p)",
+        "  return n",
+        " os.remove(p)",
+        " return [1, 0]",
+        "_p = %s" % py_str(path),
+        "try:",
+        " _m = os.stat(_p)[0]",
+        "except OSError:",
+        " _m = None",
+        "if _m is None:",
+        " print('%s:missing')" % RM_MARK,
+        "elif _m & 0x4000 and os.listdir(_p) and not %s:" % bool(recursive),
+        " print('%s:notempty:%%d' %% len(os.listdir(_p)))" % RM_MARK,
+        "else:",
+        " _n = _rm(_p)",
+        " print('%s:ok:%%d:%%d' %% (_n[0], _n[1]))" % RM_MARK,
+    ])
+
+
+def parse_remove(out):
+    """("missing" | "notempty" | "ok", numbers) from remove_code's output."""
+    for line in out.splitlines():
+        if line.startswith(RM_MARK + ":"):
+            parts = line.strip().split(":")[1:]
+            return parts[0], [int(x) for x in parts[1:]]
+    raise ValueError("unexpected answer from the board: %r" % out[-200:])
+
+
+BOOT_MARK = "MPYWB_BOOT"
+
+
+def disable_main_code(names=("main.py",)):
+    """Renames /main.py (and the other names given) to <name>.disabled, or
+    <name>.disabled2… if that exists, so the board starts at the REPL next time.
+    Prints MPYWB_BOOT:<name>:<new name> for each renamed file, MPYWB_BOOT:<name>:-
+    when there was none."""
+    return "\n".join([
+        "import os",
+        "for _f in %s:" % ("[" + ", ".join(py_str("/" + n.lstrip("/")) for n in names) + "]"),
+        " try:",
+        "  os.stat(_f)",
+        " except OSError:",
+        "  print('%s:' + _f + ':-')" % BOOT_MARK,
+        "  continue",
+        " _t = _f + '.disabled'",
+        " _i = 1",
+        " while True:",
+        "  try:",
+        "   os.stat(_t)",
+        "  except OSError:",
+        "   break",
+        "  _i += 1",
+        "  _t = _f + '.disabled' + str(_i)",
+        " os.rename(_f, _t)",
+        " print('%s:' + _f + ':' + _t)" % BOOT_MARK,
+    ])
+
+
+def parse_disable_main(out):
+    """{name: new name or None}."""
+    got = {}
+    for line in out.splitlines():
+        if line.startswith(BOOT_MARK + ":"):
+            _, name, new = line.strip().split(":", 2)
+            got[name] = None if new == "-" else new
+    return got

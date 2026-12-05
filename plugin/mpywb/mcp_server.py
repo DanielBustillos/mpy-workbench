@@ -131,6 +131,75 @@ TOOLS = [
         "annotations": {"destructiveHint": True, "openWorldHint": False},
     },
     {
+        "name": "install_package",
+        "description": (
+            "Install MicroPython libraries on the board with mip (like `mpremote mip install`): micropython-lib "
+            "packages such as ssd1306, aioble or umqtt.simple, or github:org/repo "
+            "and URLs to a package.json or a .py file. This computer downloads them, so the board needs no Wi-Fi. "
+            "Installs compiled .mpy files into /lib by default."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "packages": {"type": "array", "items": {"type": "string"}, "description": "Package names or URLs, e.g. [\"ssd1306\"], [\"umqtt.simple@latest\"], [\"github:org/repo\"]."},
+            "target": {"type": "string", "description": "Board folder to install into (default: the board's /lib)."},
+            "index": {"type": "string", "description": "Package index URL (default micropython.org's)."},
+            "mpy": {"type": "boolean", "description": "Install compiled .mpy files (default true); false installs the .py sources."},
+            "port": PORT,
+        }, "required": ["packages"]},
+        "annotations": {"destructiveHint": False, "openWorldHint": True},
+    },
+    {
+        "name": "delete_file",
+        "description": "Delete one file or folder on the board. A folder that is not empty needs recursive=true (ask the user first).",
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "File or folder on the board, e.g. /old.py or /data."},
+            "recursive": {"type": "boolean", "description": "Delete a folder with everything inside (default false)."},
+            "port": PORT,
+        }, "required": ["path"]},
+        "annotations": {"destructiveHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "download_file",
+        "description": (
+            "Copy a file from the board into the project (any file: logs, CSV, images, .mpy). It goes to the same path as on the "
+            "board (/data/log.csv → data/log.csv) unless local_path says otherwise. An existing different project file is "
+            "only replaced with overwrite=true."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "File on the board, e.g. /data/log.csv."},
+            "local_path": {"type": "string", "description": "Where to save it, relative to the project folder (file or folder)."},
+            "overwrite": {"type": "boolean", "description": "Replace a project file that differs (default false)."},
+            "port": PORT,
+        }, "required": ["path"]},
+        "annotations": {"destructiveHint": False, "openWorldHint": False},
+    },
+    {
+        "name": "hard_reset",
+        "description": (
+            "Restart the board completely (machine.reset(), like its reset button): unlike soft_reset, boot.py and "
+            "main.py run again and the hardware starts fresh. Returns what the board prints while it boots."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "seconds": {"type": "number", "description": "How long to show the boot output (default 3)."},
+            "port": PORT,
+        }},
+        "annotations": {"destructiveHint": False, "openWorldHint": False},
+    },
+    {
+        "name": "rescue_board",
+        "description": (
+            "Get back a board that a program has taken over: main.py in a loop that ignores Ctrl-C, a crash loop, deep "
+            "sleep, or tools failing with 'does not answer'. Stops the program (catching it with Ctrl-C as it starts if "
+            "needed) and renames /main.py to /main.py.disabled so the board starts at the REPL. On boards with native USB "
+            "(ESP32-S3, Pico) it may need the user to press reset while it waits: tell them before calling it."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "wait": {"type": "number", "description": "Seconds to keep trying (default 20)."},
+            "disable_main": {"type": "boolean", "description": "Rename /main.py once the board is caught (default true)."},
+            "port": PORT,
+        }},
+        "annotations": {"destructiveHint": True, "openWorldHint": False},
+    },
+    {
         "name": "read_file",
         "description": "Read a text file from the board.",
         "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "File on the board, e.g. /main.py (the leading / is optional)."}, "port": PORT}, "required": ["path"]},
@@ -167,6 +236,17 @@ def call_tool(name, a):
         return tools.tool_sync(port, bool(a.get("delete")), bool(a.get("dry_run")))
     if name == "read_file":
         return tools.tool_read_file(a["path"], port)
+    if name == "install_package":
+        return tools.tool_install(a["packages"], port, a.get("target") or None, a.get("index") or None,
+                                  a.get("mpy") is not False)
+    if name == "delete_file":
+        return tools.tool_delete(a["path"], port, bool(a.get("recursive")))
+    if name == "download_file":
+        return tools.tool_download(a["path"], a.get("local_path") or None, port, bool(a.get("overwrite")))
+    if name == "hard_reset":
+        return tools.tool_hard_reset(port, float(a.get("seconds") or 3))
+    if name == "rescue_board":
+        return tools.tool_rescue(port, float(a.get("wait") or 20), a.get("disable_main") is not False)
     raise KeyError(name)
 
 
