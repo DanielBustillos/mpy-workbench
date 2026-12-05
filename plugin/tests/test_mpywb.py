@@ -424,7 +424,7 @@ class LiveOutputTest(unittest.TestCase):
         text = tools.tool_read_output("/dev/fake2", 0)
         self.assertIn("sensor 1: 20\nsensor 2: 21", text)
         self.assertNotIn("shown by run_file", text)
-        self.assertIn("tail -f", text)
+        self.assertIn(self.follow.watch_command(log), text)
         self.assertIn("(nothing new)", tools.tool_read_output("/dev/fake2", 0))
 
     def test_run_file_left_running_starts_the_live_log(self):
@@ -460,7 +460,7 @@ class LiveOutputTest(unittest.TestCase):
             tools.open_board, self.follow.start = real_open, real_start
         self.assertEqual(started, [("/dev/fake3", self.project, "sensor 1: 20\n")])
         self.assertIn(os.path.join(".mpy-workbench", "output.log"), text)
-        self.assertIn("tail -f", text)
+        self.assertIn(self.follow.watch_command(self.follow.log_path(self.project)), text)
         self.assertIn("mpremote", text)  # told not to use it
 
     def test_a_program_ending_during_the_hand_over_is_reported_as_finished(self):

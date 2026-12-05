@@ -240,7 +240,7 @@ def read_new(port, seconds):
     _read_from[log] = size
     if not info and not data:
         return None
-    text = data.decode("utf-8", "replace")
+    text = data.decode("utf-8", "replace").replace("\r\n", "\n")  # a log edited or written in text mode on Windows
     if size - start_at > len(data):
         text = "…(earlier output cut)\n" + text
     return text, log, running(port) is not None
