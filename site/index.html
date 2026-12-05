@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MPY Workbench: MicroPython development, directly from Claude</title>
+<title>MPY Workbench: MicroPython development, directly from Claude, Cursor or Codex</title>
 <meta name="description" content="MPY Workbench gives Claude 19 tools for a MicroPython board on USB (ESP32, Raspberry Pi Pico). It installs MicroPython, uploads the file, runs it, reads the traceback and fixes the line. Plus a VS Code extension. Free and MIT licensed.">
-<meta property="og:title" content="MPY Workbench: MicroPython development, directly from Claude">
+<meta property="og:title" content="MPY Workbench: MicroPython development, directly from Claude, Cursor or Codex">
 <meta property="og:description" content="Claude uploads the file, runs it on your ESP32 or Pico, reads the traceback and fixes the line. Plus a VS Code extension.">
 <meta property="og:image" content="https://danielbustillos.github.io/mpy-workbench/img/logo.png">
 <meta name="theme-color" content="#111315">
@@ -268,6 +268,19 @@ table.vs{width:100%;border-collapse:collapse;min-width:0;font-size:15.5px}
 
 .panel .btns{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
 
+/* ---------- how it's done today ---------- */
+.ways{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin:30px 0 0}
+@media (min-width:700px){.ways{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.way{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:18px}
+.way h3{margin:0}
+.way p{margin:0;color:var(--ink-2)}
+.way .cmd{margin:0}
+.way .cmd pre{font-size:12px;padding:12px}
+.way .miss{margin-top:auto;padding-top:10px;border-top:1px solid var(--rule);color:var(--ink)}
+.now{margin:24px 0 0;padding:20px 22px;border-left:4px solid var(--red);background:var(--paper-2);border-radius:4px}
+.now h3{margin:0 0 8px}
+.now p{margin:0;color:var(--ink-2)}
+
 /* ---------- VS Code ---------- */
 .shots{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;margin:36px 0 0}
 @media (min-width:880px){.shots{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
@@ -355,7 +368,7 @@ footer :focus-visible{outline-color:#f0d897}
     <a class="brand" href="#top"><img src="img/logo-128.png" alt="" width="34" height="34">MPY Workbench</a>
     <nav aria-label="Main">
       <ul>
-        <li class="hide-sm"><a href="#thonny">From Thonny</a></li>
+        <li class="hide-sm"><a href="#today">How it's done</a></li>
         <li class="hide-sm"><a href="#vscode">VS Code</a></li>
         <li class="hide-sm"><a href="#faq">FAQ</a></li>
         <li><a href="#install">Install</a></li>
@@ -369,7 +382,7 @@ footer :focus-visible{outline-color:#f0d897}
 <section class="hero" id="top" aria-labelledby="h1">
   <div class="wrap hero-grid">
     <div>
-      <h1 id="h1">MicroPython development, <em>directly</em> from Claude.</h1>
+      <h1 id="h1">MicroPython development, <em>directly</em> from Claude, Cursor or Codex.</h1>
       <p class="lede">Plug in an ESP32 or a Pico and say what you want. Claude installs MicroPython, runs your code and fixes the errors, using fewer tokens. Free and open source, no account.</p>
     </div>
     <div>
@@ -599,7 +612,7 @@ logging to /log.csv</pre></div></div>
                 <ul class="cl step">
                   <li>Save a file and it's on the board, with the running program restarted.</li>
                   <li><b>Run file</b> (F5), <b>Stop</b> and a REPL that keeps your program's variables.</li>
-                  <li>The Files view marks each file: ✓ same, ↑ not uploaded, ≠ different, ↓ only on the board.</li>
+                  <li>The Files view marks each file: ✓ same, ↑ not uploaded, ≠ different, ↓ only on the board. <b>Compare with Board</b> shows the differences side by side.</li>
                   <li><b>Install MicroPython…</b> does the same firmware install I do.</li>
                 </ul>
                 <p class="c step">We can both work at once: while VS Code has the port, my tools go through it, so neither of us has to let go.</p>
@@ -617,13 +630,42 @@ logging to /log.csv</pre></div></div>
   </div>
 </section>
 
-<!-- 01 COMING FROM THONNY -->
-<section class="sec" id="thonny" aria-labelledby="thonny-h">
+<!-- 01 HOW IT'S DONE TODAY -->
+<section class="sec" id="today" aria-labelledby="today-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>01</b>From Thonny</div>
+    <div class="label" aria-hidden="true"><b>01</b>Today</div>
     <div>
-      <h2 id="thonny-h">Coming from Thonny or the Arduino IDE?</h2>
-      <p class="intro">You no longer copy code to the board or paste tracebacks into a chat: Claude uploads what changed, runs it, reads the error and fixes it. When you'd rather write the code yourself, the VS Code extension gives you Thonny's Run (F5), Stop, REPL and file view. No account, no sign-in, no monthly limit: the tools are free and run on your computer. You only need Claude (or another app that supports MCP).</p>
+      <h2 id="today-h">How it's usually done today</h2>
+      <p class="intro">Four common ways. In each, code and errors go back and forth by hand or by guesswork.</p>
+      <div class="ways">
+        <div class="way">
+          <h3>mpremote in a terminal</h3>
+          <p>One command per step:</p>
+          <div class="cmd"><div class="hd"><span>Terminal</span></div><pre><code>mpremote cp main.py :main.py
+mpremote run main.py
+mpremote mip install umqtt.simple</code></pre></div>
+          <p class="miss">You track changed files and paste tracebacks.</p>
+        </div>
+        <div class="way">
+          <h3>Thonny</h3>
+          <p>Press <b>Run</b> (F5), read the Shell. Its simplicity inspired MPY Workbench.</p>
+          <p class="miss">No AI: you copy code in and errors out.</p>
+        </div>
+        <div class="way">
+          <h3>VS Code extensions</h3>
+          <p>MicroPico and others: upload, run, REPL.</p>
+          <p class="miss">The AI writes code but can't run it on the board.</p>
+        </div>
+        <div class="way">
+          <h3>Claude, Codex or Cursor alone</h3>
+          <p>They write the code, and can call mpremote from a terminal.</p>
+          <p class="miss">By trial and error: long output, busy ports, more tokens.</p>
+        </div>
+      </div>
+      <div class="now">
+        <h3>With MPY Workbench</h3>
+        <p>Claude uploads, runs, reads the error and fixes it. Free, no account, no limit.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -634,7 +676,7 @@ logging to /log.csv</pre></div></div>
     <div class="label" aria-hidden="true"><b>02</b>VS Code</div>
     <div>
       <h2 id="vsc-h">For the code you write yourself</h2>
-      <p class="intro">The VS Code extension keeps your project a normal folder. Save a file and it's on the board, with the running program restarted in about 0.5&nbsp;s. Run file, Stop, a REPL that keeps the program's variables, and a Files view that marks each file ✓ same, ↑ not uploaded, ≠ different or ↓ only on the board. <strong>Install MicroPython…</strong> reads an ESP32's chip, backs up its files and writes the build that fits.</p>
+      <p class="intro">Save a file and it's on the board, with the program restarted. Run file, Stop, a REPL, a Files view that shows what's out of date, <strong>Compare with Board</strong> to see the differences side by side, and <strong>Install MicroPython…</strong>.</p>
       <div class="cta"><a class="btn primary" href="https://marketplace.visualstudio.com/items?itemName=DanielBucam.mpy-workbench"><svg aria-hidden="true" focusable="false" width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M23.15 2.587 18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z"/></svg>Get the VS Code extension</a></div>
 
       <div class="shots">
