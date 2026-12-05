@@ -12,7 +12,7 @@ import re
 import time
 
 from . import deps
-from .codegen import (clean_traceback, hashes_code, info_code, make_dirs_code, parse_hashes, parse_info,
+from .codegen import (clean_traceback, hashes_code, parse_uid, uid_code, state_code, info_code, make_dirs_code, parse_hashes, parse_info,
                       parse_walk, split_raw_output, walk_code)
 
 # USB vendor IDs of boards and USB-serial chips MicroPython boards use
@@ -149,6 +149,75 @@ def _port_error(port, e, diagnose=True):
     if missing:
         return "The port %s does not exist (anymore). Is the board plugged in? (%s)" % (port, text)
     return "Could not open %s: %s" % (port, text)
+
+
+def _mip_lines(text):
+    """mip's messages without its progress bars."""
+    lines = []
+    for line in text.replace("\r", "\n").splitlines():
+        line = line.strip()
+        if line and not line.startswith("[") and "%" not in line[-5:]:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def catch_repl(port, seconds, log=None):
+    """Gets a board that keeps running a program at the REPL: sends Ctrl-C again and
+    again for up to `seconds`, reopening the port whenever it comes back (after a reset,
+    a crash or deep sleep the program can be caught as it starts). On USB-serial bridge
+    boards it first resets the board through RTS. Returns True once the board shows the
+    REPL prompt."""
+    deps.ensure()
+    import serial
+
+    end = time.monotonic() + seconds
+    reset_done = False
+    bridge = _port_vid(port) in BRIDGE_VIDS
+    while time.monotonic() < end:
+        if not port_exists(port):
+            time.sleep(0.05)
+            continue
+        try:
+            s = serial.Serial()
+            s.port = port
+            s.baudrate = 115200
+            s.timeout = 0
+            if bridge:
+                s.dtr = False
+                s.rts = False
+            s.open()
+        except Exception:
+            time.sleep(0.1)
+            continue
+        try:
+            if bridge and not reset_done:
+                s.rts = True  # EN low: reset
+                time.sleep(0.1)
+                s.rts = False
+                reset_done = True
+            data = bytearray()
+            while time.monotonic() < end:
+                s.write(b"\x03")
+                time.sleep(0.03)
+                n = s.in_waiting
+                if n:
+                    data.extend(s.read(n))
+                    del data[:-200]
+                if data.rstrip(b"\x03").endswith(b">>> "):
+                    # quiet for a moment: the program is really stopped
+                    time.sleep(0.25)
+                    rest = s.read(s.in_waiting or 0)
+                    if not rest.strip(b"\r\n>") or rest.rstrip().endswith(b">>>"):
+                        return True
+                    data.extend(rest)
+        except Exception:
+            time.sleep(0.1)  # the port went away (reset, deep sleep): wait for it
+        finally:
+            try:
+                s.close()
+            except Exception:
+                pass
+    return False
 
 
 class _Pushback:
@@ -409,6 +478,19 @@ class Board:
             out.update(parse_hashes(self.run(hashes_code(paths[i:i + batch]), timeout=60, stop_at_timeout=True)["output"]))
         return out
 
+    def board_id(self):
+        """machine.unique_id() in hex ("unknown" if the board has none), read once per open."""
+        if not getattr(self, "_uid", None):
+            self._uid = parse_uid(self.exec_quiet(uid_code())) or "unknown"
+        return self._uid
+
+    def state(self, want, walk_root=None):
+        """(files {path: size}, folders, hashes) in one exec; see codegen.state_code."""
+        out = self.run(state_code(want, walk_root), timeout=120, stop_at_timeout=True)["output"]
+        self._uid = parse_uid(out) or getattr(self, "_uid", None)
+        files, dirs = parse_walk(out) if walk_root is not None else ({}, set())
+        return files, dirs, parse_hashes(out)
+
     def delete(self, path):
         self._raw()
         try:
@@ -430,6 +512,50 @@ class Board:
             out.append({"name": name, "dir": bool(mode & 0x4000), "size": 0 if mode & 0x4000 else size})
         out.sort(key=lambda x: (not x["dir"], x["name"].lower()))
         return out
+
+    def read_bytes(self, path):
+        self._raw()
+        try:
+            return self.t.fs_readfile(path)
+        except OSError as e:
+            raise BoardError(_fs_error(path, e))
+
+    def hard_reset(self):
+        """machine.reset(): a full restart, like the reset button; then boot.py and
+        main.py run. The port goes away for a moment (native USB boards)."""
+        self._raw()
+        self.t.exec_raw_no_follow("import machine\nmachine.reset()")
+        self.leave_running = True  # don't talk to the board again on close
+
+    def mip_install(self, packages, target=None, index=None, mpy=True):
+        """Installs micropython-lib packages (or github:/URL ones) with mpremote's mip.
+        Returns what mip printed."""
+        import argparse
+        import io
+
+        from mpremote import mip
+        from mpremote.commands import CommandError
+
+        self._raw()
+        transport = self.t
+
+        class State:
+            def did_action(self):
+                pass
+
+            def ensure_raw_repl(self):
+                pass
+
+        state = State()
+        state.transport = transport
+        args = argparse.Namespace(command=["install"], packages=list(packages), index=index, target=target, mpy=mpy)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                mip.do_mip(state, args)
+        except CommandError as e:
+            raise BoardError("%s\n%s" % (e, _mip_lines(out.getvalue())))
+        return _mip_lines(out.getvalue())
 
     def read_text(self, path, limit=MAX_OUTPUT):
         self._raw()

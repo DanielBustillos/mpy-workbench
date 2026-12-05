@@ -78,3 +78,7 @@ test("auto-sync: the folder's choice, then old config.json, then the global sett
   assert.equal(resolveAutoSync({ stored: false, legacy: true, global: true, hasWorkbenchDir: true }), false);
   assert.equal(resolveAutoSync({ stored: true, global: false, hasWorkbenchDir: false }), true);
 });
+
+test("the menu offers Install MicroPython", () => {
+  assert.ok(commands(base).includes("mpyWorkbench.installMicroPython"));
+});

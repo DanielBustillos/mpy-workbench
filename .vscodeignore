@@ -23,8 +23,9 @@ assets/**
 # Detailed guide: read on GitHub
 docs/**
 
-# Claude Code plugin (its own package)
+# Claude Code plugin (its own package), except its Python code: Install MicroPython uses it
 plugin/**
+!plugin/mpywb/*.py
 .claude-plugin/**
 
 # MCP bundle for Claude Desktop (its own package)

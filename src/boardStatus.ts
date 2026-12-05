@@ -113,6 +113,7 @@ export function boardMenuItems(s: BoardState): MenuItem[] {
   if (s.linkEnabled && s.mode !== undefined && s.mode !== "closed") {
     items.push({ label: "$(debug-disconnect) Release Serial Port", description: "for Thonny or another monitor", command: "mpyWorkbench.releasePort" });
   }
+  items.push({ label: "$(chip) Install MicroPython…", description: "ESP32: erase the board and write MicroPython", command: "mpyWorkbench.installMicroPython" });
   items.push({ label: "$(symbol-namespace) Select Python Interpreter", command: "mpyWorkbench.selectPython" });
   items.push({ label: "$(output) Show Log", command: "mpyWorkbench.showLog" });
   return items;

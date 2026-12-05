@@ -15,7 +15,7 @@ import socket
 import threading
 import time
 
-from .codegen import hashes_code, info_code, make_dirs_code, parse_hashes, parse_info, parse_walk, walk_code, clean_traceback
+from .codegen import parse_uid, uid_code, state_code, hashes_code, info_code, make_dirs_code, parse_hashes, parse_info, parse_walk, walk_code, clean_traceback
 
 MAX_OUTPUT = 64 * 1024
 
@@ -234,6 +234,18 @@ class LinkBoard:
     def walk(self, root="/"):
         return parse_walk(self.exec_quiet(walk_code(root)))
 
+    def board_id(self):
+        """machine.unique_id() in hex ("unknown" if the board has none), read once per open."""
+        if not getattr(self, "_uid", None):
+            self._uid = parse_uid(self.exec_quiet(uid_code())) or "unknown"
+        return self._uid
+
+    def state(self, want, walk_root=None):
+        out = self.exec_quiet(state_code(want, walk_root))
+        self._uid = parse_uid(out) or getattr(self, "_uid", None)
+        files, dirs = parse_walk(out) if walk_root is not None else ({}, set())
+        return files, dirs, parse_hashes(out)
+
     def put(self, local_path, device_path, board_sha=False):
         from .board import BoardError
 
@@ -272,6 +284,40 @@ class LinkBoard:
                 out.append({"name": f.rsplit("/", 1)[1], "dir": False, "size": size})
         out.sort(key=lambda x: (not x["dir"], x["name"].lower()))
         return out
+
+    def read_bytes(self, path):
+        import os
+        import tempfile
+
+        fd, tmp = tempfile.mkstemp(prefix="mpywb-")
+        os.close(fd)
+        try:
+            self._args(["fs", "cp", ":" + path, tmp])
+            with open(tmp, "rb") as f:
+                return f.read()
+        finally:
+            os.remove(tmp)
+
+    def hard_reset(self):
+        from .board import BoardError
+
+        self.stop()
+        try:
+            self._args(["exec", "--no-follow", "import machine\nmachine.reset()"])
+        except BoardError:
+            pass  # the board goes away mid-answer
+
+    def mip_install(self, packages, target=None, index=None, mpy=True):
+        from .board import _mip_lines
+
+        args = ["mip", "install"]
+        if target:
+            args += ["--target", target]
+        if index:
+            args += ["--index", index]
+        if not mpy:
+            args.append("--no-mpy")
+        return _mip_lines(self._args(args + list(packages)))
 
     def read_text(self, path, limit=MAX_OUTPUT):
         text = self._args(["fs", "cat", path])

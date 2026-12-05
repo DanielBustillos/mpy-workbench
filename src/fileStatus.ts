@@ -9,12 +9,20 @@ export type FileState =
   | "synced"
   /** Changed on the computer since it was last uploaded: upload it. */
   | "modified"
+  /** Changed on the board since the last sync; the computer has the last synced copy. */
+  | "boardChanged"
+  /** Changed on both sides since the last sync. */
+  | "bothChanged"
   /** Both exist and differ, and we can't tell which side changed. */
   | "differs"
   /** Only on the computer. */
   | "localOnly"
+  /** Only on the computer, but it was on the board at the last sync: deleted there. */
+  | "deletedOnBoard"
   /** Only on the board. */
   | "boardOnly"
+  /** Only on the board, but it was here at the last sync: deleted here. */
+  | "deletedHere"
   /** Matched by .mpyignore: never uploaded. */
   | "ignored"
   /** The board was not read (no port, busy, error). */
@@ -23,37 +31,70 @@ export type FileState =
 export interface LocalEntry { isDir: boolean; size: number; sha?: string; ignored: boolean }
 export interface BoardEntry { isDir: boolean; size: number; sha?: string | null }
 
-/**
- * State of one path. `uploaded` is the hash of what this extension last put on the
- * board for it: when the board still has it and the computer's copy changed, the
- * change is ours to upload ("modified"); otherwise both are just different.
- */
-export function stateOf(local: LocalEntry | undefined, board: BoardEntry | undefined, boardRead: boolean, uploaded?: string): FileState {
-  if (local?.ignored) return "ignored";
-  if (!boardRead) return local ? "unknown" : "boardOnly";
-  if (local && !board) return "localOnly";
-  if (!local) return "boardOnly";
-  if (local.isDir || board!.isDir) return local.isDir === board!.isDir ? "synced" : "differs";
-  if (local.size !== board!.size) return changedState(board!, uploaded);
-  // Same size: only the hashes tell (not known yet, or a board without hashlib)
-  if (!local.sha || !board!.sha) return "unknown";
-  if (local.sha === board!.sha) return "synced";
-  return changedState(board!, uploaded);
+/** What both sides held when they last matched: [sha256, size (-1 unknown)], or just the hash. */
+export type LastSynced = [string, number] | string | undefined;
+
+function lastOf(last: LastSynced): { sha?: string; size: number } {
+  if (!last) return { size: -1 };
+  return typeof last === "string" ? { sha: last, size: -1 } : { sha: last[0], size: last[1] };
 }
 
-function changedState(board: BoardEntry, uploaded: string | undefined): FileState {
-  return uploaded && board.sha && uploaded === board.sha ? "modified" : "differs";
+/**
+ * State of one path. `last` is what the board and this computer held when they last
+ * matched (shared with the Claude plugin). With it, a file that differs says which side
+ * changed: "modified" (here), "boardChanged", "bothChanged"; without it, "differs".
+ * A board file not hashed whose size is still the last synced one is taken as unchanged
+ * (reading a file on the board's flash is slow); a same-size edit made on the board is
+ * then only seen when the file is hashed.
+ */
+export function stateOf(local: LocalEntry | undefined, board: BoardEntry | undefined, boardRead: boolean, last?: LastSynced): FileState {
+  if (local?.ignored) return "ignored";
+  const l = lastOf(last);
+  if (!boardRead) return local ? "unknown" : "boardOnly";
+  if (local && !board) return l.sha && !local.isDir ? "deletedOnBoard" : "localOnly";
+  if (!local) return l.sha && !board!.isDir ? "deletedHere" : "boardOnly";
+  if (local.isDir || board!.isDir) return local.isDir === board!.isDir ? "synced" : "differs";
+  let boardSha = board!.sha || undefined;
+  if (!boardSha && l.sha && l.size >= 0 && board!.size === l.size) boardSha = l.sha; // assumed unchanged
+  const differ = local.size !== board!.size || (!!local.sha && !!boardSha && local.sha !== boardSha);
+  if (!differ) {
+    // Same size: only the hashes tell (not known yet, or a board without hashlib)
+    if (!local.sha || !boardSha) return "unknown";
+    return "synced";
+  }
+  if (!l.sha) return "differs";
+  let boardSame: boolean | undefined = boardSha ? boardSha === l.sha : undefined;
+  if (boardSame === undefined && l.size >= 0 && board!.size !== l.size) boardSame = false;
+  if (boardSame === true) return "modified";
+  if (boardSame === false) {
+    if (local.sha === l.sha) return "boardChanged";
+    if (local.sha) return "bothChanged";
+  }
+  return "differs";
+}
+
+/**
+ * Whether the board file must be hashed to know its state: only when its size equals
+ * this computer's (any other size already shows it differs) and it is not still the
+ * size it had at the last sync (then it is taken as unchanged).
+ */
+export function needsBoardHash(local: LocalEntry | undefined, board: BoardEntry, last?: LastSynced): boolean {
+  if (!local || local.isDir || local.ignored || board.isDir) return false;
+  if (local.size !== board.size) return false;
+  const l = lastOf(last);
+  return !(l.sha && l.size >= 0 && board.size === l.size);
 }
 
 /** States that mean "something to do": they mark the folders above them too. */
 export function needsSync(s: FileState): boolean {
-  return s === "modified" || s === "differs" || s === "localOnly" || s === "boardOnly";
+  return s === "modified" || s === "boardChanged" || s === "bothChanged" || s === "differs"
+    || s === "localOnly" || s === "deletedOnBoard" || s === "boardOnly" || s === "deletedHere";
 }
 
 /** What a folder shows: the most urgent state below it ("synced" when all match). */
 export function folderState(children: FileState[], own: FileState): FileState {
   if (own === "ignored" || own === "localOnly" || own === "boardOnly") return own;
-  const order: FileState[] = ["differs", "modified", "localOnly", "boardOnly", "unknown"];
+  const order: FileState[] = ["bothChanged", "differs", "boardChanged", "modified", "deletedOnBoard", "localOnly", "deletedHere", "boardOnly", "unknown"];
   for (const s of order) if (children.includes(s)) return s;
   return own;
 }
@@ -76,7 +117,7 @@ export function childrenOf(
   local: Map<string, LocalEntry>,
   board: Map<string, BoardEntry> | undefined,
   isIgnored: (rel: string, isDir: boolean) => boolean,
-  uploaded: (rel: string) => string | undefined = () => undefined
+  uploaded: (rel: string) => LastSynced = () => undefined
 ): TreeEntry[] {
   const prefix = dirRel ? dirRel + "/" : "";
   const names = new Map<string, boolean>(); // name → isDir
@@ -97,8 +138,8 @@ export function childrenOf(
     const rel = prefix + name;
     const l = local.get(rel) ?? (isDir && hasUnder(local, rel) ? { isDir: true, size: 0, ignored: isIgnored(rel, true) } : undefined);
     const b = board?.get(rel) ?? (isDir && board && hasUnder(board, rel) ? { isDir: true, size: 0 } : undefined);
-    if (!l && b && isIgnored(rel, b.isDir)) continue;
-    const own = stateOf(l, b, !!board, uploaded(rel));
+    // Ignored files only on the board (e.g. data a program writes) are shown greyed: they can still be downloaded
+    const own = !l && b && isIgnored(rel, b.isDir) ? "ignored" : stateOf(l, b, !!board, uploaded(rel));
     const state = isDir ? folderState(descendantStates(rel, local, board, isIgnored, uploaded), own) : own;
     out.push({ rel, name, isDir, local: l, board: b, state });
   }
@@ -118,7 +159,7 @@ function descendantStates(
   local: Map<string, LocalEntry>,
   board: Map<string, BoardEntry> | undefined,
   isIgnored: (rel: string, isDir: boolean) => boolean,
-  uploaded: (rel: string) => string | undefined
+  uploaded: (rel: string) => LastSynced
 ): FileState[] {
   const p = dirRel + "/";
   const rels = new Set<string>();
@@ -138,7 +179,8 @@ const WALK_MARK = "MPYWB_WALK";
 
 /**
  * MicroPython code that lists every file and folder under `root` on the board, one
- * per line: `MPYWB_WALK D <path>` or `MPYWB_WALK F <size> <path>`.
+ * per line: `MPYWB_WALK D <path>` or `MPYWB_WALK F <size> <path>`, then the board's
+ * unique id (`MPYWB_UID:<hex>`).
  */
 export function buildBoardWalkCode(root: string): string {
   const r = root === "/" ? "" : root.replace(/\/$/, "");
@@ -157,7 +199,27 @@ export function buildBoardWalkCode(root: string): string {
     ` _w(${JSON.stringify(r)})`,
     "except OSError:",
     " pass",
+    ...BOARD_ID_CODE,
   ].join("\n");
+}
+
+const ID_MARK = "MPYWB_UID";
+/** Prints the board's unique id, the same way the Claude plugin does (codegen.uid_code), so both keep one record per board. */
+const BOARD_ID_CODE = [
+  "try:",
+  " import machine, binascii",
+  ` print('${ID_MARK}:' + binascii.hexlify(machine.unique_id()).decode())`,
+  "except Exception:",
+  ` print('${ID_MARK}:unknown')`,
+];
+
+/** The board id printed by buildBoardWalkCode ("unknown" for a board without machine.unique_id), if any. */
+export function parseBoardId(stdout: string): string | undefined {
+  for (const raw of stdout.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith(ID_MARK + ":")) return line.slice(ID_MARK.length + 1).toLowerCase() || undefined;
+  }
+  return undefined;
 }
 
 /** Parses buildBoardWalkCode output into board paths (absolute) → entry. */
@@ -179,10 +241,14 @@ export function parseBoardWalk(stdout: string): Map<string, BoardEntry> {
 /** Badge and words for each state (the view's marks). */
 export const STATE_LABELS: Record<FileState, { badge?: string; tooltip: string }> = {
   synced: { badge: "✓", tooltip: "Same on the board" },
-  modified: { badge: "↑", tooltip: "Changed here since the last upload: not on the board yet" },
-  differs: { badge: "≠", tooltip: "Different on the board" },
+  modified: { badge: "↑", tooltip: "Changed here since the last sync: the board copy is out of date" },
+  boardChanged: { badge: "↓", tooltip: "Changed on the board since the last sync: this copy is out of date" },
+  bothChanged: { badge: "≠", tooltip: "Changed here and on the board since the last sync" },
+  differs: { badge: "≠", tooltip: "Different on the board (no earlier sync, so which is newer is unknown)" },
   localOnly: { badge: "↑", tooltip: "Only on this computer: not on the board yet" },
+  deletedOnBoard: { badge: "↑", tooltip: "Deleted from the board since the last sync" },
   boardOnly: { badge: "↓", tooltip: "Only on the board" },
+  deletedHere: { badge: "↓", tooltip: "Deleted here since the last sync; still on the board" },
   ignored: { tooltip: "Ignored (.mpyignore): never uploaded" },
   unknown: { tooltip: "Board not read" },
 };
@@ -192,21 +258,30 @@ export interface SyncSummary {
   modified: string[];
   /** Only on this computer. */
   localOnly: string[];
-  /** Different on the board, and we can't tell which side changed. */
+  /** Different on the board and not just changed here: changed on the board, on both sides, or unknown. */
   differs: string[];
+  /** Only on the board and never synced (not ignored): usually written by a program there. */
+  boardOnly: string[];
 }
 
 /** Files (not folders) that need attention, by state. Ignored files are left out. */
 export function summarize(
   local: Map<string, LocalEntry>,
   board: Map<string, BoardEntry>,
-  uploaded: (rel: string) => string | undefined = () => undefined
+  uploaded: (rel: string) => LastSynced = () => undefined,
+  isIgnored: (rel: string, isDir: boolean) => boolean = () => false
 ): SyncSummary {
-  const out: SyncSummary = { modified: [], localOnly: [], differs: [] };
+  const out: SyncSummary = { modified: [], localOnly: [], differs: [], boardOnly: [] };
   for (const [rel, l] of local) {
     if (l.isDir || l.ignored) continue;
     const s = stateOf(l, board.get(rel), true, uploaded(rel));
-    if (s === "modified" || s === "localOnly" || s === "differs") out[s].push(rel);
+    if (s === "modified") out.modified.push(rel);
+    else if (s === "localOnly" || s === "deletedOnBoard") out.localOnly.push(rel);
+    else if (s === "differs" || s === "boardChanged" || s === "bothChanged") out.differs.push(rel);
+  }
+  for (const [rel, b] of board) {
+    if (b.isDir || local.has(rel) || isIgnored(rel, false)) continue;
+    if (stateOf(undefined, b, true, uploaded(rel)) === "boardOnly") out.boardOnly.push(rel);
   }
   for (const k of Object.values(out)) k.sort();
   return out;

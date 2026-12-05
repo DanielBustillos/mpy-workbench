@@ -110,10 +110,16 @@ TOOLS = [
     {
         "name": "diff",
         "description": (
-            "Compare the project with the board. Without a path: lists files that differ, are only in the project "
-            "or only on the board (rules from .mpyignore). With a path: the line diff between the board copy and the project file."
+            "Which files are out of date: compares the project with the board by SHA-256. Without a path: lists files "
+            "that differ, are only in the project or only on the board (rules from .mpyignore), and for each one which "
+            "side changed since the last time they matched (changed in the project, changed on the board, both, "
+            "deleted on one side); each board keeps its own record. With a path: the line diff between the board copy and "
+            "the project file; when both sides changed, what each side changed since the last sync, so the two can be merged."
         ),
-        "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "Project file to diff (optional)."}, "port": PORT}},
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "Project file to diff (optional)."},
+            "exact": {"type": "boolean", "description": "Read every board file instead of trusting files whose size is unchanged since the last sync (slower: ~25 ms per file; catches same-size edits made on the board)."},
+            "port": PORT}},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
     {
@@ -129,6 +135,105 @@ TOOLS = [
             "dry_run": {"type": "boolean", "description": "Only report what would change."},
         }},
         "annotations": {"destructiveHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "install_package",
+        "description": (
+            "Install MicroPython libraries on the board with mip (like `mpremote mip install`): micropython-lib "
+            "packages such as ssd1306, aioble or umqtt.simple, or github:org/repo "
+            "and URLs to a package.json or a .py file. This computer downloads them, so the board needs no Wi-Fi. "
+            "Installs compiled .mpy files into /lib by default."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "packages": {"type": "array", "items": {"type": "string"}, "description": "Package names or URLs, e.g. [\"ssd1306\"], [\"umqtt.simple@latest\"], [\"github:org/repo\"]."},
+            "target": {"type": "string", "description": "Board folder to install into (default: the board's /lib)."},
+            "index": {"type": "string", "description": "Package index URL (default micropython.org's)."},
+            "mpy": {"type": "boolean", "description": "Install compiled .mpy files (default true); false installs the .py sources."},
+            "port": PORT,
+        }, "required": ["packages"]},
+        "annotations": {"destructiveHint": False, "openWorldHint": True},
+    },
+    {
+        "name": "delete_file",
+        "description": "Delete one file or folder on the board. A folder that is not empty needs recursive=true (ask the user first).",
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "File or folder on the board, e.g. /old.py or /data."},
+            "recursive": {"type": "boolean", "description": "Delete a folder with everything inside (default false)."},
+            "port": PORT,
+        }, "required": ["path"]},
+        "annotations": {"destructiveHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "download_file",
+        "description": (
+            "Copy a file from the board into the project (any file: logs, CSV, images, .mpy). It goes to the same path as on the "
+            "board (/data/log.csv → data/log.csv) unless local_path says otherwise. An existing different project file is "
+            "only replaced with overwrite=true."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "File on the board, e.g. /data/log.csv."},
+            "local_path": {"type": "string", "description": "Where to save it, relative to the project folder (file or folder)."},
+            "overwrite": {"type": "boolean", "description": "Replace a project file that differs (default false)."},
+            "port": PORT,
+        }, "required": ["path"]},
+        "annotations": {"destructiveHint": False, "openWorldHint": False},
+    },
+    {
+        "name": "hard_reset",
+        "description": (
+            "Restart the board completely (machine.reset(), like its reset button): unlike soft_reset, boot.py and "
+            "main.py run again and the hardware starts fresh. Returns what the board prints while it boots."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "seconds": {"type": "number", "description": "How long to show the boot output (default 3)."},
+            "port": PORT,
+        }},
+        "annotations": {"destructiveHint": False, "openWorldHint": False},
+    },
+    {
+        "name": "rescue_board",
+        "description": (
+            "Get back a board that a program has taken over: main.py in a loop that ignores Ctrl-C, a crash loop, deep "
+            "sleep, or tools failing with 'does not answer'. Stops the program (catching it with Ctrl-C as it starts if "
+            "needed) and renames /main.py to /main.py.disabled so the board starts at the REPL. On boards with native USB "
+            "(ESP32-S3, Pico) it may need the user to press reset while it waits: tell them before calling it."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "wait": {"type": "number", "description": "Seconds to keep trying (default 20)."},
+            "disable_main": {"type": "boolean", "description": "Rename /main.py once the board is caught (default true)."},
+            "port": PORT,
+        }},
+        "annotations": {"destructiveHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "firmware_info",
+        "description": (
+            "Read an ESP32 board's chip with esptool (family, model, flash size, PSRAM, USB) and say what runs on it now "
+            "and which MicroPython build from micropython.org fits it (newest stable, with its URL and flash address), plus "
+            "the other builds for that chip and doubts esptool can't settle (e.g. WROVER PSRAM). Only reads; the board "
+            "restarts. Works on boards that don't have MicroPython yet. Raspberry Pi Pico is not supported yet."
+        ),
+        "inputSchema": {"type": "object", "properties": {"port": PORT}},
+        "annotations": {"readOnlyHint": True, "openWorldHint": True},
+    },
+    {
+        "name": "install_firmware",
+        "description": (
+            "Put MicroPython on an ESP32 board (or update it): erases the whole flash and writes a build from "
+            "micropython.org. Without confirm it changes nothing and returns the plan (chip, build, what gets erased): "
+            "show it to the user and call again with confirm=true only after they agree. With confirm it copies the "
+            "board's files to .mpy-workbench/backups/ in the project, downloads and checks the image, erases, writes, "
+            "waits for MicroPython to answer and puts the files back. If esptool can't reach the board it says how to "
+            "put it in download mode (BOOT button). Raspberry Pi Pico is not supported yet."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "port": PORT,
+            "firmware": {"type": "string", "description": "Build to write, e.g. ESP32_GENERIC_S3-SPIRAM_OCT (default: the one firmware_info says fits)."},
+            "version": {"type": "string", "description": "MicroPython version, e.g. 1.28.0 (default: newest stable)."},
+            "confirm": {"type": "boolean", "description": "Really erase and write (default false: only the plan). Only after the user agreed."},
+            "keep_files": {"type": "boolean", "description": "Copy the board's files first and put them back after (default true)."},
+        }},
+        "annotations": {"destructiveHint": True, "openWorldHint": True},
     },
     {
         "name": "read_file",
@@ -162,11 +267,29 @@ def call_tool(name, a):
     if name == "list_files":
         return tools.tool_list_files(a.get("path") or "/", port)
     if name == "diff":
-        return tools.tool_diff(a.get("path") or None, port)
+        return tools.tool_diff(a.get("path") or None, port, bool(a.get("exact")))
     if name == "sync":
         return tools.tool_sync(port, bool(a.get("delete")), bool(a.get("dry_run")))
     if name == "read_file":
         return tools.tool_read_file(a["path"], port)
+    if name == "install_package":
+        return tools.tool_install(a["packages"], port, a.get("target") or None, a.get("index") or None,
+                                  a.get("mpy") is not False)
+    if name == "delete_file":
+        return tools.tool_delete(a["path"], port, bool(a.get("recursive")))
+    if name == "download_file":
+        return tools.tool_download(a["path"], a.get("local_path") or None, port, bool(a.get("overwrite")))
+    if name == "hard_reset":
+        return tools.tool_hard_reset(port, float(a.get("seconds") or 3))
+    if name == "rescue_board":
+        return tools.tool_rescue(port, float(a.get("wait") or 20), a.get("disable_main") is not False)
+    if name == "firmware_info":
+        from . import firmware
+        return firmware.tool_firmware_info(port)
+    if name == "install_firmware":
+        from . import firmware
+        return firmware.tool_install_firmware(port, a.get("firmware") or None, a.get("version") or None,
+                                              a.get("confirm") is True, a.get("keep_files") is not False)
     raise KeyError(name)
 
 

@@ -3,7 +3,7 @@
   "icon": "media/logo.png",
   "displayName": "MPY Workbench – MicroPython",
   "description": "Run, sync & REPL on ESP32/Pico: work on the board as if it were a local folder. Via mpremote.",
-  "version": "0.4.5",
+  "version": "0.5.0",
   "publisher": "DanielBucam",
   "engines": {
     "vscode": "^1.84.0"
@@ -326,6 +326,12 @@
         "category": "MPY Workbench"
       },
       {
+        "command": "mpyWorkbench.installMicroPython",
+        "title": "Install MicroPython…",
+        "category": "MPY Workbench",
+        "icon": "$(chip)"
+      },
+      {
         "command": "mpyWorkbench.releasePort",
         "title": "Release Serial Port",
         "category": "MPY Workbench",
@@ -358,6 +364,17 @@
         "category": "MPY Workbench",
         "title": "Compare with Board",
         "icon": "$(diff)"
+      },
+      {
+        "command": "mpyWorkbench.mergeWithBoard",
+        "category": "MPY Workbench",
+        "title": "Merge Board and Local Changes",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "mpyWorkbench.ignoreBoardFile",
+        "category": "MPY Workbench",
+        "title": "Keep Only on Board (Add to .mpyignore)"
       },
       {
         "command": "mpyWorkbench.boardMenu",
@@ -403,22 +420,27 @@
       "view/item/context": [
         {
           "command": "mpyWorkbench.compareWithBoard",
-          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\b(modified|differs)\\b/",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\b(modified|differs|boardChanged)\\b/",
+          "group": "inline@0"
+        },
+        {
+          "command": "mpyWorkbench.mergeWithBoard",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\bbothChanged\\b/",
           "group": "inline@0"
         },
         {
           "command": "mpyWorkbench.uploadToBoard",
-          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\blocal\\b/ && viewItem =~ /\\b(modified|differs|localOnly)\\b/",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\blocal\\b/ && viewItem =~ /\\b(modified|differs|boardChanged|bothChanged|localOnly|deletedOnBoard)\\b/",
           "group": "inline@1"
         },
         {
           "command": "mpyWorkbench.syncFileBoardToLocal",
-          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\b(differs|boardOnly)\\b/",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\b(differs|boardChanged|bothChanged|boardOnly|deletedHere)\\b/",
           "group": "inline@2"
         },
         {
           "command": "mpyWorkbench.delete",
-          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\bboardOnly\\b/",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\b(boardOnly|deletedHere)\\b/",
           "group": "inline@3"
         },
         {
@@ -445,6 +467,16 @@
           "command": "mpyWorkbench.compareWithBoard",
           "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\blocal\\b/ && viewItem =~ /\\bboard\\b/",
           "group": "1_sync@2"
+        },
+        {
+          "command": "mpyWorkbench.mergeWithBoard",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /^file\\b/ && viewItem =~ /\\bbothChanged\\b/",
+          "group": "1_sync@3"
+        },
+        {
+          "command": "mpyWorkbench.ignoreBoardFile",
+          "when": "view == mpyWorkbenchFsView && viewItem =~ /\\bboardOnly\\b/",
+          "group": "1_sync@4"
         },
         {
           "command": "mpyWorkbench.renameNode",
@@ -533,6 +565,14 @@
         },
         {
           "command": "mpyWorkbench.compareWithBoard",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.mergeWithBoard",
+          "when": "false"
+        },
+        {
+          "command": "mpyWorkbench.ignoreBoardFile",
           "when": "false"
         },
         {

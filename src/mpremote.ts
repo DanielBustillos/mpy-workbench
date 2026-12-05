@@ -8,7 +8,7 @@ import { MIN_DELTA_BYTES, checkDeltaResult, planDeltaUpload } from "./deltaUploa
 import { BaseStore } from "./baseStore";
 import { BoardLink, LinkUnavailableError } from "./boardLink";
 import { MIN_COMPRESS_BYTES, MIN_BASE64_BYTES, sendsFasterAsBase64, checkCompressedUpload, isMissingDeflate, planCompressedUpload } from "./compressedUpload";
-import { BoardEntry, buildBoardWalkCode, parseBoardWalk } from "./fileStatus";
+import { BoardEntry, buildBoardWalkCode, parseBoardId, parseBoardWalk } from "./fileStatus";
 import { CopyPair, MAX_PATHS_PER_HASH_QUERY, buildCopyBatches, buildHashListCode, buildMakeFoldersCode, chunk, countUpToDate, foldersToCreate, parseHashList } from "./batchTransfer";
 import { BoardFileInfo, buildBoardFileProbe, buildMakeDirsCode, buildRenameCode, buildStatCode, parseBoardFileProbe, parseRenameResult, parseStatResult } from "./boardRun";
 
@@ -170,8 +170,23 @@ export function currentBoardLink(): BoardLink | undefined {
   return link && !link.closed ? link : undefined;
 }
 
+// While MicroPython is being installed, esptool owns the port: nothing else may open it.
+let reserved: { port: string; why: string } | undefined;
+
+/** Keeps every board operation off `port` (they fail at once with `why`) until the returned function is called. */
+export function reservePort(port: string, why: string): () => void {
+  const r = { port, why };
+  reserved = r;
+  return () => { if (reserved === r) reserved = undefined; };
+}
+
+export function refuseIfReserved(port: string | undefined): void {
+  if (reserved && port && port === reserved.port) throw new Error(`${reserved.why}: wait until it finishes`);
+}
+
 /** The link for `port`, started if needed. Rejects like mpremote when the port is busy. */
 export async function getBoardLink(port: string): Promise<BoardLink> {
+  refuseIfReserved(port);
   if (link && !link.closed && link.port === port) return link;
   if (linkStarting) {
     const l = await linkStarting.catch(() => undefined);
@@ -239,6 +254,7 @@ async function runViaLink(port: string, args: string[], retries: number): Promis
 
 export function runMpremote(args: string[], opts: { cwd?: string; retryOnFailure?: boolean } = {}): Promise<{ stdout: string; stderr: string }>{
   const port = args[0] === "connect" ? args[1] : undefined;
+  try { refuseIfReserved(port); } catch (e) { return Promise.reject(e); }
   if (port && port !== "auto" && port !== "list" && !args.includes("repl") && boardLinkEnabled()) {
     const rest = args.slice(2);
     return runViaLink(port, rest, opts.retryOnFailure !== false ? 2 : 0).catch(e => {
@@ -1216,8 +1232,17 @@ export async function makeFoldersFor(devicePaths: string[]): Promise<string[]> {
  * missing, undefined if the board cannot hash (or did not answer for that path).
  */
 /** Every file and folder under `root` on the board (one exec): path → size, folders size 0. */
+const boardIdListeners: Array<(id: string) => void> = [];
+/** Called (before boardWalk returns) with the unique id of each board read. */
+export function onBoardIdentified(l: (id: string) => void): { dispose(): void } {
+  boardIdListeners.push(l);
+  return { dispose: () => { const i = boardIdListeners.indexOf(l); if (i >= 0) boardIdListeners.splice(i, 1); } };
+}
+
 export async function boardWalk(root: string): Promise<Map<string, BoardEntry>> {
   const { stdout } = await runMpremote(["connect", selectedConnect(), "exec", buildBoardWalkCode(root)], { retryOnFailure: true });
+  const id = parseBoardId(stdout);
+  if (id) for (const l of boardIdListeners) { try { l(id); } catch { /* ignore */ } }
   return parseBoardWalk(stdout);
 }
 
@@ -1334,4 +1359,3 @@ export function cleanupConnections(): void {
   cancelAll();
   void closeBoardLink();
 }
-

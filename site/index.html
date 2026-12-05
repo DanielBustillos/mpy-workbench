@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MPY Workbench: Claude runs your MicroPython on the board</title>
+<title>MPY Workbench: MicroPython development, directly from Claude</title>
 <meta name="description" content="MPY Workbench gives Claude 12 tools for a MicroPython board on USB (ESP32, Raspberry Pi Pico). It uploads the file, runs it, reads the traceback and fixes the line. Plus a VS Code extension. Free and MIT licensed.">
-<meta property="og:title" content="MPY Workbench: Claude runs your MicroPython on the board">
+<meta property="og:title" content="MPY Workbench: MicroPython development, directly from Claude">
 <meta property="og:description" content="Claude uploads the file, runs it on your ESP32 or Pico, reads the traceback and fixes the line. Plus a VS Code extension.">
 <meta property="og:image" content="https://danielbustillos.github.io/mpy-workbench/img/logo.png">
 <meta name="theme-color" content="#111315">
@@ -400,7 +400,7 @@ footer :focus-visible{outline-color:#f0d897}
 <section class="hero" id="top" aria-labelledby="h1">
   <div class="wrap hero-grid">
     <div>
-      <h1 id="h1">Claude runs your MicroPython on the <em>actual</em> board.</h1>
+      <h1 id="h1">MicroPython development, <em>directly</em> from Claude.</h1>
     </div>
     <div>
       <p class="works-h">Works with</p>
@@ -451,12 +451,30 @@ footer :focus-visible{outline-color:#f0d897}
             <div class="main">
               <div class="crumbs" aria-hidden="true"><span class="path">~/projects/esp32-sensor</span></div>
               <div class="scroll" id="scroll"><div class="transcript" data-s="mqtt">
-                <p class="u step">Make my ESP32 read its temperature and publish it every minute.</p>
+                <p class="u step">Install MicroPython on my board, then make it read its temperature and publish it every minute.</p>
 
                 <details class="tool step" open>
-                  <summary><span class="tname">board_info</span><span class="targ">{}</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <summary><span class="tname">firmware_info</span><span class="targ">{}</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
                   <div class="io">
-                    <div><b>Out</b><pre class="out">MicroPython 1.24.1 on Generic ESP32S3 module with ESP32S3</pre></div>
+                    <div><b>Out</b><pre class="out">Chip: ESP32-S3 (QFN56), revision v0.2
+Flash: 4 MB; PSRAM inside the chip: 2 MB; USB: USB-Serial/JTAG
+Now running: not MicroPython
+Fits: ESP32_GENERIC_S3, MicroPython v1.29.0, written at 0</pre></div>
+                  </div>
+                </details>
+
+                <p class="c step">It's an ESP32-S3 without MicroPython. Installing it erases the board's flash, which can't be undone. Shall I write ESP32_GENERIC_S3, v1.29.0?</p>
+
+                <p class="u step">Yes, go ahead.</p>
+
+                <details class="tool step" open>
+                  <summary><span class="tname">install_firmware</span><span class="targ">confirm: true</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <div class="io">
+                    <div><b>Out</b><pre class="out">MicroPython installed on /dev/cu.usbmodem101.
+- Downloaded ESP32_GENERIC_S3-20260824-v1.29.0.bin, checked: image for ESP32-S3
+- Erased the flash
+- Wrote ESP32_GENERIC_S3 at 0 in 7.8 s and esptool verified it
+- The board answers: MicroPython 1.29.0 on Generic ESP32S3 module with ESP32S3</pre></div>
                   </div>
                 </details>
 
@@ -481,13 +499,16 @@ print(esp32.mcu_temperature())</pre></div>
                 </details>
 
                 <details class="tool step" open>
-                  <summary><span class="tname">list_files</span><span class="targ">/</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
+                  <summary><span class="tname">install_package</span><span class="targ">umqtt.simple</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
                   <div class="io">
-                    <div><b>Out</b><pre class="out">boot.py  secrets.py</pre></div>
+                    <div><b>Out</b><pre class="out">mip install on /dev/cu.usbmodem101:
+Installing umqtt.simple (latest) from https://micropython.org/pi/v2 to /lib
+Copying: /lib/umqtt/simple.mpy
+Done</pre></div>
                   </div>
                 </details>
 
-                <p class="c step">There's a <code>secrets.py</code>, so I'll take the Wi-Fi credentials from it. <code>umqtt.simple</code> is available on this board; I'll publish to <code>esp32/temp</code> once a minute from <code>main.py</code>.</p>
+                <p class="c step">Your project has a <code>secrets.py</code> with the Wi-Fi and MQTT settings; <code>run_file</code> uploads it along with <code>main.py</code>. I'll publish to <code>esp32/temp</code> once a minute.</p>
 
                 <details class="tool step">
                   <summary><span class="tname">Write</span><span class="targ">main.py &nbsp;+20 lines</span><span class="dot" aria-hidden="true"></span></summary>
@@ -517,7 +538,7 @@ client.<span class="fn">connect</span>()
                 <details class="tool live step" open>
                   <summary><span class="tname">run_file</span><span class="targ">main.py</span><span class="tsrc">mpy-workbench</span><span class="dot" aria-hidden="true"></span></summary>
                   <div class="io">
-                    <div><b>Out</b><pre class="out">Ran /main.py on the board (/dev/cu.usbmodem101, uploaded first).
+                    <div><b>Out</b><pre class="out">Ran /main.py on the board (/dev/cu.usbmodem101, uploaded first: main.py, secrets.py).
 Still running after 10 s (left running; use stop to end it, read_output to see more).
 wifi ok 192.168.1.37
 published 32 C -&gt; esp32/temp</pre></div>

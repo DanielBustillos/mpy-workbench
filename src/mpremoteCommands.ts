@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
+import * as fsSync from "node:fs";
 import { constants as fsConstants } from "node:fs";
 import * as mp from "./mpremote";
 import { getPythonPath } from "./pythonInterpreter";
@@ -55,6 +56,7 @@ async function buildMpremoteTerminalCommand(args: string[]): Promise<string> {
  * Only character devices are accepted, so a bad setting cannot overwrite a file.
  */
 async function writeRawToSerialPort(port: string, data: Buffer): Promise<void> {
+  mp.refuseIfReserved(port);
   if (process.platform === "win32") {
     throw new Error("Direct serial write is not supported on Windows");
   }
@@ -227,14 +229,22 @@ export type RunFileHooks = {
  * the run code still checks the hash on the board before running.
  */
 const boardSha = new Map<string, string>();
+/** Size of those files, when known (the shared record keeps it for a quick check). */
+const boardSize = new Map<string, number>();
+/** Changes not saved yet: board path → [sha, size], and removed paths. */
+let unsavedSha: Record<string, [string, number]> = {};
+let unsavedRemoved: string[] = [];
 /** Board paths this session uploaded or checked, so their folder exists on the board. */
 const boardPaths = new Set<string>();
 /** True when this session uploaded (or checked) `devicePath`, so its folder exists on the board. */
 export function knowsBoardFile(devicePath: string): boolean { return boardPaths.has(devicePath); }
 /** The board copy of `devicePath` is known to have this hash (it was uploaded or checked). */
-export function rememberBoardSha(devicePath: string, sha256: string): void {
+export function rememberBoardSha(devicePath: string, sha256: string, size?: number): void {
   boardSha.set(devicePath, sha256.toLowerCase());
+  if (size !== undefined && size >= 0) boardSize.set(devicePath, size);
+  else boardSize.delete(devicePath);
   boardPaths.add(devicePath);
+  unsavedSha[devicePath] = [sha256.toLowerCase(), boardSize.get(devicePath) ?? -1];
   saveBoardSha();
   for (const l of boardShaListeners) { try { l(devicePath, sha256.toLowerCase()); } catch { /* ignore */ } }
 }
@@ -246,33 +256,107 @@ export function onBoardShaRemembered(l: (devicePath: string, sha256: string) => 
 }
 /** Hash of what this session last put on the board at `devicePath`, if known. */
 export function rememberedBoardSha(devicePath: string): string | undefined { return boardSha.get(devicePath); }
+/** Size of that file when it was remembered, if known. */
+export function rememberedBoardSize(devicePath: string): number | undefined { return boardSize.get(devicePath); }
 /** Forget one board path (and anything under it), or everything when called without a path. */
 export function forgetBoardSha(devicePath?: string): void {
-  if (devicePath === undefined) { boardSha.clear(); boardPaths.clear(); return; }
+  if (devicePath === undefined) {
+    unsavedRemoved.push(...boardSha.keys());
+    boardSha.clear(); boardSize.clear(); boardPaths.clear();
+    saveBoardSha();
+    return;
+  }
   const under = (k: string) => k === devicePath || k.startsWith(devicePath.replace(/\/$/, "") + "/");
-  for (const k of [...boardSha.keys()]) if (under(k)) boardSha.delete(k);
+  for (const k of [...boardSha.keys()]) if (under(k)) { boardSha.delete(k); boardSize.delete(k); delete unsavedSha[k]; }
   for (const k of [...boardPaths]) if (under(k)) boardPaths.delete(k);
+  unsavedRemoved.push(devicePath);
   saveBoardSha();
 }
 
 /**
- * Where the hashes of what was uploaded are kept between VS Code sessions (the
- * workspace state). With them, a file changed while VS Code was closed still shows as
- * "changed here" (↑) instead of just "different" (≠). A stale entry is harmless: it
- * only counts when the board still has exactly that hash.
+ * Where the record of what each board and the project last held in common is kept
+ * between VS Code sessions (.mpy-workbench/synced.json, shared with the Claude plugin).
+ * With it, a file changed while VS Code was closed still shows which side changed. A
+ * stale entry is harmless: it only counts when the board still has exactly that hash.
+ * Each board (by its unique id) has its own record.
  */
-let boardShaStore: { load(): Record<string, string> | undefined; save(v: Record<string, string>): void } | undefined;
+export interface BoardShaStore {
+  load(board: string | undefined): Record<string, [string, number]> | undefined;
+  /** The changes since the last save, and every entry (for stores that keep the whole map). */
+  save(board: string, updates: Record<string, [string, number]>, removed: string[], all: Record<string, [string, number]>): void;
+}
+let boardShaStore: BoardShaStore | undefined;
 let boardShaSaveTimer: NodeJS.Timeout | undefined;
-export function setBoardShaStore(store: typeof boardShaStore): void {
+/** Unique id of the board the remembered hashes are about; undefined until a board is read. */
+let currentBoard: string | undefined;
+const boardChangeListeners: Array<(id: string) => void> = [];
+export function setBoardShaStore(store: BoardShaStore | undefined, board?: string): void {
   boardShaStore = store;
-  for (const [k, v] of Object.entries(store?.load() ?? {})) if (!boardSha.has(k)) boardSha.set(k, v);
+  if (board) currentBoard = board;
+  reloadBoardSha();
+}
+export function currentBoardId(): string | undefined { return currentBoard; }
+/** Called when a different board is identified (its record was loaded). */
+export function onBoardChanged(l: (id: string) => void): { dispose(): void } {
+  boardChangeListeners.push(l);
+  return { dispose: () => { const i = boardChangeListeners.indexOf(l); if (i >= 0) boardChangeListeners.splice(i, 1); } };
+}
+/**
+ * The board just read has this unique id. Another board than the one the remembered
+ * hashes are about: they are saved, then replaced by that board's own record. Changes
+ * made before any board was identified count for this one.
+ */
+export function setCurrentBoard(id: string): void {
+  if (!id || id === currentBoard) return;
+  const keep = currentBoard === undefined ? { ...unsavedSha } : {};
+  if (currentBoard !== undefined) {
+    flushBoardShaSave();
+    unsavedRemoved = [];
+  }
+  unsavedSha = {};
+  boardSha.clear(); boardSize.clear(); boardPaths.clear();
+  currentBoard = id;
+  reloadBoardSha();
+  for (const [k, [sha, size]] of Object.entries(keep)) {
+    boardSha.set(k, sha);
+    if (size >= 0) boardSize.set(k, size);
+    unsavedSha[k] = [sha, size];
+  }
+  if (Object.keys(keep).length) saveBoardSha();
+  for (const l of boardChangeListeners) { try { l(id); } catch { /* ignore */ } }
+}
+/**
+ * Takes the stored record again (the Claude plugin may have written it): its entries
+ * replace what this session remembered, except changes not saved yet.
+ */
+export function reloadBoardSha(): void {
+  for (const [k, [sha, size]] of Object.entries(boardShaStore?.load(currentBoard) ?? {})) {
+    if (unsavedSha[k]) continue;
+    boardSha.set(k, sha);
+    if (size >= 0) boardSize.set(k, size); else boardSize.delete(k);
+  }
+}
+function flushBoardShaSave(): void {
+  if (boardShaSaveTimer) { clearTimeout(boardShaSaveTimer); boardShaSaveTimer = undefined; }
+  if (!boardShaStore || currentBoard === undefined) return;
+  if (Object.keys(unsavedSha).length === 0 && unsavedRemoved.length === 0) return;
+  const updates = unsavedSha, removed = unsavedRemoved;
+  unsavedSha = {}; unsavedRemoved = [];
+  const all: Record<string, [string, number]> = {};
+  for (const [k, v] of boardSha) all[k] = [v, boardSize.get(k) ?? -1];
+  try { boardShaStore.save(currentBoard, updates, removed, all); } catch { /* only costs a ↑ shown as ≠ */ }
 }
 function saveBoardSha(): void {
-  if (!boardShaStore || boardShaSaveTimer) return;
+  // Until a board is identified the changes wait (they count for the first board read)
+  if (!boardShaStore || boardShaSaveTimer || currentBoard === undefined) return;
   boardShaSaveTimer = setTimeout(() => {
     boardShaSaveTimer = undefined;
-    try { boardShaStore?.save(Object.fromEntries(boardSha)); } catch { /* only costs a ↑ shown as ≠ */ }
+    flushBoardShaSave();
   }, 500);
+}
+
+function localSize(file: string): number | undefined {
+  try { return fsSync.statSync(file).size; } catch { return undefined; }
 }
 
 /**
@@ -339,7 +423,7 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
 
     const decision = decideRun(info, localSha);
     if (decision === "run") {
-      if (info.sha256) rememberBoardSha(devicePath, info.sha256);
+      if (info.sha256) rememberBoardSha(devicePath, info.sha256, localSize(filePath));
       else expectedSha = undefined; // firmware without hashlib: nothing to compare
     } else {
       const upload = "Upload and Run";
@@ -352,7 +436,7 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
       if (choice === upload) {
         try {
           await mp.cpToDevice(filePath, devicePath);
-          rememberBoardSha(devicePath, localSha);
+          rememberBoardSha(devicePath, localSha, localSize(filePath));
           log.info(`Run file: uploaded ${rel} to ${devicePath}`);
           hooks.onUploaded?.(devicePath);
         } catch (err: any) {
@@ -372,7 +456,7 @@ export async function runActiveFile(hooks: RunFileHooks = {}): Promise<void> {
       // Over the link the upload is its own fast request, so it is confirmed before running
       try {
         await mp.cpToDevice(filePath, devicePath);
-        rememberBoardSha(devicePath, localSha);
+        rememberBoardSha(devicePath, localSha, localSize(filePath));
         hooks.onUploaded?.(devicePath);
         hooks.onSentWithRun?.(devicePath);
       } catch (err: any) {
