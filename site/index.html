@@ -444,7 +444,7 @@ footer :focus-visible{outline-color:#f0d897}
               <h3>About MPY Workbench</h3>
               <ul>
                 <li><a href="#top" data-s="why">Why let Claude use the board?<small>esp32-sensor</small></a></li>
-                <li><a href="#top" data-s="fast">Is it faster than mpremote?<small>esp32-sensor</small></a></li>
+                <li><a href="#top" data-s="fast">What if I do it without this?<small>esp32-sensor</small></a></li>
                 <li><a href="#top" data-s="tools">Twelve tools, one per pin<small>esp32-sensor</small></a></li>
               </ul>
             </nav>
@@ -621,15 +621,17 @@ print(s[0] * s[3] // 1024, 'KB free')</pre></div><div><b>Out</b><pre class="out"
                 <p class="c step">Three things on the board: <code>boot.py</code>, <code>main.py</code> and a <code>lib/</code> folder. <code>boot.py</code> is the stock one; every line is commented out, so it does nothing. There's about 6&nbsp;MB of flash free.</p>
               </div>
               <div class="transcript" data-s="fast" hidden>
-                <p class="u step">Is this faster than using mpremote myself?</p>
-                <p class="c step">Not really. Both compare files by hash and open the port for each command, so uploading and running take about the same time. In a test on an ESP32-S3, a 7-file project took 4.1&nbsp;s to upload with mpremote and 1.9&nbsp;s to upload again with nothing changed; the board tools are in the same range.</p>
-                <p class="c step">What changes is how many steps you take:</p>
+                <p class="u step">How is this different from doing it without the board tools?</p>
+                <p class="c step">Without them I can only write the code. You'd do everything else:</p>
                 <ul class="cl step">
-                  <li><b>Out-of-date files.</b> If you change a file and forget to upload it, the board quietly runs the old one. I compare the whole project with the board in one step and tell you what's out of date.</li>
-                  <li><b>Leftover files.</b> After you rename or move a file, the old copy stays on the board and can hide a broken import. I see files that exist only on the board and remove them if you ask.</li>
-                  <li><b>Port errors.</b> mpremote says a port "may be in use by another program" even when it doesn't exist. I list the ports and find the board myself.</li>
+                  <li>Copy my code into a file and send it to the board with a tool like Thonny or mpremote, MicroPython's command-line tool.</li>
+                  <li>Run it, then copy the output or the error back into the chat so I can see it.</li>
+                  <li>Keep track of which files you changed. If you forget one, the board quietly runs the old version.</li>
+                  <li>After renaming or moving a file, delete the old copy from the board by hand. If you don't, it can hide a broken import.</li>
                 </ul>
-                <p class="c step">mpremote is still better for a few things: watching output live in a terminal, <code>mount</code> to run without copying, and <code>mip</code> to install libraries.</p>
+                <p class="c step">With the board tools I do those steps myself: I upload what changed, run it, read the error and fix it. I can also compare the whole project with the board in one step and remove leftover files if you ask.</p>
+                <p class="c step">It isn't faster per step. Uploading and running take about the same time either way; in a test, a 7-file project took about 4&nbsp;s to upload. What you save is the back-and-forth.</p>
+                <p class="c step">If you already use mpremote in a terminal, it's still better for a few things: watching output live, running without copying (<code>mount</code>) and installing libraries (<code>mip</code>).</p>
               </div>
               <div class="transcript" data-s="why" hidden>
                 <p class="u step">Why would I let you use my board?</p>
