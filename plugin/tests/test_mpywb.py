@@ -1279,6 +1279,58 @@ PAGE = """<h2>Firmware</h2>
 """
 
 
+class DownloadTest(unittest.TestCase):
+    """firmware._get: urllib, then certifi, then curl when the certificates can't be verified."""
+
+    def setUp(self):
+        from mpywb import firmware
+        self.f = firmware
+        self.saved = (firmware.urllib.request.urlopen, firmware._certifi_context, firmware._curl)
+
+    def tearDown(self):
+        self.f.urllib.request.urlopen, self.f._certifi_context, self.f._curl = self.saved
+
+    def _fail_without_context(self):
+        import ssl
+        import urllib.error
+        calls = []
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(url, timeout=None, context=None):
+            calls.append(context)
+            if context is None:
+                raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "CERTIFICATE_VERIFY_FAILED"))
+            return Resp(b"page")
+        self.f.urllib.request.urlopen = urlopen
+        return calls
+
+    def test_certifi_is_used_after_a_certificate_error(self):
+        calls = self._fail_without_context()
+        self.f._certifi_context = lambda: "ctx"
+        self.assertEqual(self.f._get("https://x"), b"page")
+        self.assertEqual(calls, [None, "ctx"])
+
+    def test_curl_when_there_is_no_certifi(self):
+        self._fail_without_context()
+        self.f._certifi_context = lambda: None
+        self.f._curl = lambda url, dest, timeout: b"from curl"
+        self.assertEqual(self.f._get("https://x"), b"from curl")
+
+    def test_other_errors_are_not_retried(self):
+        def urlopen(url, timeout=None, context=None):
+            raise OSError("no network")
+        self.f.urllib.request.urlopen = urlopen
+        self.f._curl = lambda *a: self.fail("curl must not run")
+        with self.assertRaises(OSError):
+            self.f._get("https://x")
+
+
 class FirmwareTest(unittest.TestCase):
     def setUp(self):
         from mpywb import firmware

@@ -14,7 +14,7 @@ from .board import BoardError
 
 PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
-PORT = {"type": "string", "description": "Serial port, e.g. /dev/cu.usbmodem101 or COM3. Leave out to use the only board plugged in (or $MPYWB_PORT)."}
+PORT = {"type": "string", "description": "Serial port (default: the only board plugged in, or $MPYWB_PORT)."}
 TIMEOUT = {"type": "number", "description": "Seconds to wait for the program to end (default 10)."}
 
 TOOLS = [
@@ -33,15 +33,12 @@ TOOLS = [
     {
         "name": "run_file",
         "description": (
-            "Run a project file on the board as __main__. First every project file that differs from the board "
-            "(the file and the modules it imports) is uploaded, compared by SHA-256; nothing is deleted. Same path "
-            "on the board as in the project: lib/x.py -> /lib/x.py. Changed .py files are syntax-checked first: "
-            "with a syntax error nothing is uploaded or run and the error names file and line. Returns the printed output "
-            "and the traceback if it failed. Programs that loop forever (blink, sensors, servers) keep running "
-            "after the timeout unless stop_at_timeout is true. Their output then goes on live to "
-            ".mpy-workbench/output.log in the project: to let the user watch it, give them the tail -f command "
-            "the result names (don't run mpremote or a serial monitor yourself: it fights for the port and stops "
-            "the live log). read_output returns what is new, stop ends the program."
+            "Run a project file on the board as __main__ (lib/x.py is /lib/x.py there). Uploads first every "
+            "project file that differs from the board (nothing is deleted); changed .py files are syntax-checked "
+            "first. Returns the output and the traceback. A program still running at the timeout keeps running "
+            "(unless stop_at_timeout): its output goes live to .mpy-workbench/output.log (give the user the tail -f "
+            "command in the result; never open the port with mpremote or a serial monitor). read_output shows what "
+            "is new, stop ends it."
         ),
         "inputSchema": {
             "type": "object",
