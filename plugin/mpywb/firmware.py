@@ -189,11 +189,76 @@ def read_chip(port):
     return info
 
 
+
+# --- downloading ---
+# python.org's Python on macOS comes without certificates ("Install Certificates.command"
+# is a separate step), so urllib fails to verify micropython.org. Then use certifi's
+# certificates if it's installed, else curl, which uses the system's. Never unverified.
+
+def _cert_error(e):
+    import ssl
+    while e is not None:
+        if isinstance(e, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(e):
+            return True
+        e = getattr(e, "reason", None) if not isinstance(e, ssl.SSLError) else None
+    return False
+
+
+def _certifi_context():
+    try:
+        import certifi
+        import ssl
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return None
+
+
+def _curl(url, dest, timeout):
+    import shutil
+    import subprocess
+    curl = shutil.which("curl")
+    if not curl:
+        return None
+    args = [curl, "-fsSL", "--max-time", str(timeout), url]
+    if dest:
+        args += ["-o", dest]
+    r = subprocess.run(args, capture_output=True, timeout=timeout + 10)
+    if r.returncode:
+        raise OSError("curl: %s" % (r.stderr.decode("utf-8", "replace").strip() or "exit %d" % r.returncode))
+    return dest or r.stdout
+
+
+def _get(url, dest=None, timeout=20):
+    """The body of `url` (bytes), or with `dest` the path it was saved to."""
+    def with_urllib(context):
+        with urllib.request.urlopen(url, timeout=timeout, context=context) as r:
+            if not dest:
+                return r.read()
+            with open(dest, "wb") as f:
+                while True:
+                    chunk = r.read(64 * 1024)
+                    if not chunk:
+                        return dest
+                    f.write(chunk)
+    try:
+        return with_urllib(None)
+    except Exception as e:
+        if not _cert_error(e):
+            raise
+        first = e
+    ctx = _certifi_context()
+    if ctx is not None:
+        return with_urllib(ctx)
+    got = _curl(url, dest, timeout if not dest else 300)
+    if got is None:
+        raise first
+    return got
+
+
 def download_page(board):
     url = "%s/download/%s/" % (SITE, board)
     try:
-        with urllib.request.urlopen(url, timeout=20) as r:
-            page = r.read().decode("utf-8", "replace")
+        page = _get(url).decode("utf-8", "replace")
     except Exception as e:
         raise BoardError("Could not read %s (%s). This computer needs internet to get the firmware." % (url, e))
     return parse_download_page(page, board)
@@ -207,7 +272,7 @@ def fetch(build):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".part"
     try:
-        urllib.request.urlretrieve(build["url"], tmp)
+        _get(build["url"], tmp, timeout=300)
     except Exception as e:
         raise BoardError("Could not download %s: %s" % (build["url"], e))
     os.replace(tmp, dest)
