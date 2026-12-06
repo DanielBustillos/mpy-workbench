@@ -33,3 +33,6 @@ mcpb/**
 
 # Website (GitHub Pages)
 site/**
+
+# Benchmark of the Claude plugin (script, tasks, results)
+benchmark/**
