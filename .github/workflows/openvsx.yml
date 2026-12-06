@@ -1,0 +1,57 @@
+name: Publish to Open VSX
+
+# Publishes the version in package.json to Open VSX (the extension registry of
+# Cursor, Windsurf, VSCodium...). Run it by hand from the Actions tab.
+# Requires the repository secret OVSX_PAT (an access token from open-vsx.org)
+# and the Eclipse publisher agreement accepted on open-vsx.org.
+# New versions are also published from release.yml.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the token
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::error::The OVSX_PAT secret is not set (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install and test
+        run: |
+          npm ci
+          npm test
+
+      - name: Package
+        id: pkg
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          npx vsce package -o "mpy-workbench-$VERSION.vsix"
+          echo "vsix=mpy-workbench-$VERSION.vsix" >> "$GITHUB_OUTPUT"
+
+      - name: Create the namespace (first time only)
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          PUBLISHER=$(node -p "require('./package.json').publisher")
+          npx --yes ovsx create-namespace "$PUBLISHER" || echo "Namespace $PUBLISHER not created (it probably exists already)."
+
+      - name: Publish
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx --yes ovsx publish "${{ steps.pkg.outputs.vsix }}"
