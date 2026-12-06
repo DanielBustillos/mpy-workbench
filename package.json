@@ -1,7 +1,7 @@
 {
   "name": "mpy-workbench",
   "icon": "media/logo.png",
-  "displayName": "MPY Workbench – MicroPython",
+  "displayName": "MPY Workbench – MicroPython for ESP32 & Pico",
   "description": "Run, sync & REPL on ESP32/Pico: work on the board as if it were a local folder. Via mpremote.",
   "version": "0.5.0",
   "publisher": "DanielBucam",
@@ -48,7 +48,10 @@
     "ampy",
     "rshell",
     "serial",
-    "python"
+    "python",
+    "pymakr",
+    "esp32-c3",
+    "esp32-c6"
   ],
   "activationEvents": [
     "onLanguage:python"
