@@ -70,6 +70,18 @@ jobs:
           npx vsce package -o "mpy-workbench-${{ steps.version.outputs.version }}.vsix"
           npx vsce publish --packagePath "mpy-workbench-${{ steps.version.outputs.version }}.vsix"
 
+      - name: Publish to Open VSX
+        if: steps.token.outputs.ok == 'true'
+        continue-on-error: true  # the Marketplace release goes on even if Open VSX fails
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::warning::OVSX_PAT secret is not set; skipping Open VSX."
+          else
+            npx --yes ovsx publish "mpy-workbench-${{ steps.version.outputs.version }}.vsix"
+          fi
+
       - name: Tag and create GitHub release
         if: steps.token.outputs.ok == 'true'
         env:
