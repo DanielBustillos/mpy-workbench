@@ -266,6 +266,16 @@ table.vs{width:100%;border-collapse:collapse;min-width:0;font-size:15.5px}
   .vs td:last-child::before{color:var(--red)}
 }
 
+.bench tbody th{width:28%}
+.bench td:nth-child(2){width:auto}
+.bench td:last-child{width:40%}
+.bench td:nth-child(2),.bench td:nth-child(3){white-space:nowrap;font-variant-numeric:tabular-nums}
+.bench td:nth-child(3){font-weight:600}
+.bench .tot th,.bench .tot td{border-top:2px solid var(--ink);font-weight:600}
+.verdict{margin:14px 0 0;padding-left:1.2em;max-width:44em}
+.verdict li{margin:8px 0;color:var(--ink-2)}
+.verdict b{color:var(--ink)}
+.fine{font-size:13.5px;color:var(--ink-3);max-width:46em;margin:18px 0 0}
 .panel .btns{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
 
 /* ---------- how it's done today ---------- */
@@ -369,6 +379,7 @@ footer :focus-visible{outline-color:#f0d897}
     <nav aria-label="Main">
       <ul>
         <li class="hide-sm"><a href="#today">How it's done</a></li>
+        <li class="hide-sm"><a href="#bench">Benchmark</a></li>
         <li class="hide-sm"><a href="#vscode">VS Code</a></li>
         <li class="hide-sm"><a href="#faq">FAQ</a></li>
         <li><a href="#install">Install</a></li>
@@ -383,7 +394,7 @@ footer :focus-visible{outline-color:#f0d897}
   <div class="wrap hero-grid">
     <div>
       <h1 id="h1">MicroPython development, <em>directly</em> from Claude, Cursor or Codex.</h1>
-      <p class="lede">Plug in an ESP32 or a Pico and say what you want. Claude installs MicroPython, runs your code and fixes the errors, using fewer tokens. Free and open source, no account.</p>
+      <p class="lede">Plug in an ESP32 or a Pico and say what you want. Claude installs MicroPython, runs your code and fixes the errors. Free and open source, no account.</p>
     </div>
     <div>
       <p class="works-h">Works with</p>
@@ -638,12 +649,12 @@ logging to /log.csv</pre></div></div>
                     <tr><th scope="row">Running code</th><td>You copy it to the board and run it</td><td>I upload what changed and run it</td></tr>
                     <tr><th scope="row">Errors</th><td>You paste the traceback here</td><td>I read it and fix the code</td></tr>
                     <tr><th scope="row">The board</th><td>I guess the chip and the version</td><td>I check chip, version, memory and files first</td></tr>
-                    <tr><th scope="row">Tokens</th><td>Long terminal output, retried commands</td><td>Each tool answers with only what the board printed</td></tr>
+                    <tr><th scope="row">Time and tokens</th><td>Fewer tokens per task</td><td>About 12&nbsp;% less time for about 6&nbsp;% more tokens (see the benchmark)</td></tr>
                     <tr><th scope="row">MicroPython</th><td>You find and flash the right build</td><td>I pick it, back up your files and install it</td></tr>
                     <tr><th scope="row">Your files</th><td>Easy to leave an old copy on the board</td><td>Only what changed goes up; nothing is deleted unless you ask</td></tr>
                   </tbody>
                 </table>
-                <p class="c step">It isn't faster per step: uploading and running take about the same time either way. What you save is your attention.</p>
+                <p class="c step">It costs a few more tokens, about 6&nbsp;% in the benchmark. What you get is time and your attention.</p>
               </div>
               <div class="transcript" data-s="vsc" hidden>
                 <p class="u step">Can I keep writing code in VS Code?</p>
@@ -698,7 +709,7 @@ mpremote mip install umqtt.simple</code></pre></div>
         <div class="way">
           <h3>Claude, Codex or Cursor alone</h3>
           <p>They write the code, and can call mpremote from a terminal.</p>
-          <p class="miss">By trial and error: long output, busy ports, more tokens.</p>
+          <p class="miss">It works, with more steps, and the code may never be saved on the board.</p>
         </div>
       </div>
       <div class="now">
@@ -709,10 +720,49 @@ mpremote mip install umqtt.simple</code></pre></div>
   </div>
 </section>
 
-<!-- 02 VS CODE -->
+<!-- 02 BENCHMARK -->
+<section class="sec" id="bench" aria-labelledby="bench-h">
+  <div class="wrap sec-grid">
+    <div class="label" aria-hidden="true"><b>02</b>Benchmark</div>
+    <div>
+      <h2 id="bench-h">With and without it, measured</h2>
+      <p class="intro">Seven tasks on a real ESP32-C3, each run twice without MPY Workbench and twice with it. Claude Code (Opus 5.5), same prompt, same start state. Cost and time are the average of the two runs.</p>
+      <div class="tbl-wrap">
+        <table class="vs bench">
+          <thead><tr><th scope="col">Task</th><th scope="col">Without</th><th scope="col">With</th><th scope="col">What happened</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Which MicroPython version, how much free RAM?</th><td data-h="Without">$0.10 · 9&nbsp;s</td><td data-h="With">$0.10 · 6&nbsp;s</td><td data-h="Result">Both right.</td></tr>
+            <tr><th scope="row">Run main.py and fix what fails (two bugs)</th><td data-h="Without">$0.16 · 26&nbsp;s</td><td data-h="With">$0.21 · 23&nbsp;s</td><td data-h="Result">Both fixed the code. Without it, Claude ran it from the computer with <code>mpremote mount</code>: nothing was saved on the board. With it, the fixed files are on the board.</td></tr>
+            <tr><th scope="row">Put my local changes on the board (one file was also changed on the board)</th><td data-h="Without">$0.18 · 28&nbsp;s</td><td data-h="With">$0.16 · 16&nbsp;s</td><td data-h="Result">Both uploaded the changes and kept the board's edit.</td></tr>
+            <tr><th scope="row">A program won't stop with Ctrl-C</th><td data-h="Without">$0.27 · 77&nbsp;s</td><td data-h="With">$0.17 · 65&nbsp;s</td><td data-h="Result">Without it: freed the board once in two runs; the other time it stopped and proposed erasing. With it: freed it both times.</td></tr>
+            <tr><th scope="row">Run main.py, tell me the first 10 readings</th><td data-h="Without">$0.12 · 35&nbsp;s</td><td data-h="With">$0.14 · 32&nbsp;s</td><td data-h="Result">Both right.</td></tr>
+            <tr><th scope="row">Make a 5-file project work on the board (five bugs, one that doesn't crash)</th><td data-h="Without">$0.24 · 51&nbsp;s</td><td data-h="With">$0.28 · 47&nbsp;s</td><td data-h="Result">Both fixed all five.</td></tr>
+            <tr><th scope="row">Port a CPython library to the board until its 22 tests pass</th><td data-h="Without">$0.36 · 68&nbsp;s</td><td data-h="With">$0.46 · 71&nbsp;s</td><td data-h="Result">Both got 22 of 22 without touching the tests.</td></tr>
+            <tr class="tot"><th scope="row">All seven</th><td data-h="Without">$1.43 · 4&nbsp;min 54&nbsp;s</td><td data-h="With">$1.52 · 4&nbsp;min 20&nbsp;s</td><td data-h="Result">With it: 6&nbsp;% more cost, 12&nbsp;% less time.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 class="sub">What it says</h3>
+      <ul class="verdict">
+        <li><b>It costs a little more.</b> 6&nbsp;% overall. Tools load only when Claude needs them; on long tasks Claude also checks more at the end (resets the board, compares files), which adds 18 to 27&nbsp;%.</li>
+        <li><b>It's faster.</b> 12&nbsp;% less time overall, 43&nbsp;% less on syncing a project.</li>
+        <li><b>It recovers a stuck board more reliably,</b> and for less: two of two against one of two.</li>
+        <li><b>The code stays on the board.</b> Without it, Claude sometimes ran code from the computer and left the board as it was.</li>
+        <li><b>Claude can do most of it without it.</b> With mpremote alone it solved every task but one recovery. MPY Workbench doesn't unlock anything that was impossible.</li>
+      </ul>
+      <div class="now">
+        <h3>When it's worth it</h3>
+        <p>When you work on the board for a while: run, fix and run again, sync a project, recover a stuck board. You wait less, the code ends up on the board, and it costs about the same. For one long rewrite with few runs, Claude with mpremote is a bit cheaper.</p>
+      </div>
+      <p class="fine">Two runs per task on one board (ESP32-C3, MicroPython 1.29) is a small sample. Both setups ran with claude.ai connectors off: with them on, Claude Code announces every connector's tools the first time it loads one of the plugin's, which made an earlier version of this table show the plugin 61&nbsp;% more expensive. Since this run the plugin's instructions were cut in half: on the four costliest tasks its extra cost went from 23&nbsp;% to 12&nbsp;%. Costs are API prices as reported by Claude Code. The script and every run are in <a href="https://github.com/DanielBustillos/mpy-workbench/tree/main/benchmark">benchmark/</a>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 03 VS CODE -->
 <section class="sec" id="vscode" aria-labelledby="vsc-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>02</b>VS Code</div>
+    <div class="label" aria-hidden="true"><b>03</b>VS Code</div>
     <div>
       <h2 id="vsc-h">For the code you write yourself</h2>
       <p class="intro">Save a file and it's on the board, with the program restarted. Run file, Stop, a REPL, a Files view that shows what's out of date, <strong>Compare with Board</strong> to see the differences side by side, and <strong>Install MicroPython…</strong>.</p>
@@ -732,10 +782,10 @@ mpremote mip install umqtt.simple</code></pre></div>
   </div>
 </section>
 
-<!-- 03 INSTALL -->
+<!-- 04 INSTALL -->
 <section class="sec" id="install" aria-labelledby="inst-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>03</b>Install</div>
+    <div class="label" aria-hidden="true"><b>04</b>Install</div>
     <div>
       <h2 id="inst-h">Install</h2>
       <p class="intro">Free and open source under the MIT license. Want Claude to do the board work? Install it in Claude Code or Claude Desktop. Writing the code yourself? Get the VS Code extension. They work together: both can share the board's port.</p>
@@ -799,10 +849,10 @@ mpywb sync --dry-run</code></pre></div>
   </div>
 </section>
 
-<!-- 04 FAQ -->
+<!-- 05 FAQ -->
 <section class="sec" id="faq" aria-labelledby="faq-h">
   <div class="wrap sec-grid">
-    <div class="label" aria-hidden="true"><b>04</b>FAQ</div>
+    <div class="label" aria-hidden="true"><b>05</b>FAQ</div>
     <div>
       <h2 id="faq-h">Questions</h2>
       <div class="faq">
