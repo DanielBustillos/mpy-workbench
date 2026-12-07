@@ -26,11 +26,13 @@
 
 Your project and the board stay as one folder. You work locally, and the board follows.
 
-- **🔄 Save is all it takes.** With auto-sync on, `Ctrl+S` puts the file on the board. A running program restarts with the new version in about half a second.
-- **📂 See what's on the board.** The **Files** view marks each file: ✓ same, ↑ changed here (the board copy is out of date), ↓ changed on the board or only there, ≠ changed on both sides. Each board keeps its own record, so plugging in another board compares it with what it really has. For a file changed on both sides, **Merge Board and Local Changes** opens VS Code's merge editor with the version both started from. Files a program wrote on the board (logs, data) can be downloaded or kept only on the board.
-- **⚡ Install MicroPython.** **Install MicroPython…** reads an ESP32's chip, picks the micropython.org build that fits it and, after you confirm, erases and writes it, keeping the files that were on the board.
-- **🔌 Work without the board.** Plug it back in and it catches up. Nothing is overwritten without asking.
-- **▶ Run file, ■ Stop.** One click at the top of the editor runs the file on the board, and Stop ends it. All in real VS Code, with your extensions and Git.
+- **▶ Run file, ■ Stop.** One click runs the file on the board.
+- **🔄 Save = upload.** With auto-sync, `Ctrl+S` sends the file and restarts the program in ~0.5 s.
+- **📂 See the board.** Each file is marked: ✓ same · ↑ newer here · ↓ newer on the board · ≠ changed on both.
+- **🔀 Merge.** For ≠ files, VS Code's merge editor shows both versions.
+- **⚡ Install MicroPython.** Detects the ESP32 chip, flashes the right build and keeps your files.
+- **🔌 No board? Keep working.** Plug it back in and it catches up, never overwriting without asking.
+- **🧩 Real VS Code.** Your extensions and Git, as always.
 
 ## Get started
 
